@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import {
   renderTemplateText,
+  resolveSlotValues,
   templateSlots,
   type SlotValues,
   type TplComponent,
@@ -34,13 +35,17 @@ export function TemplateStatusBadge({ status }: { status: string }) {
 /** WhatsApp-style bubble showing the template with the current values. */
 export function TemplatePreview({
   components,
-  values,
+  values: rawValues,
   className,
+  sample,
 }: {
   components: TplComponent[];
   values: SlotValues;
   className?: string;
+  /** Details of a real lead; when given, linked lead details show that lead's values. */
+  sample?: Record<string, string>;
 }) {
+  const values = sample ? resolveSlotValues(rawValues, sample) : rawValues;
   const header = components.find((c) => String(c.type).toUpperCase() === "HEADER");
   const footer = components.find((c) => String(c.type).toUpperCase() === "FOOTER");
   const buttons = components.find((c) => String(c.type).toUpperCase() === "BUTTONS")?.buttons ?? [];
@@ -70,6 +75,11 @@ export function TemplatePreview({
             </div>
           ))}
       </div>
+      {sample?.["lead_name"] ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Shown with the details captured for {sample["lead_name"]}. Each recipient gets their own.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -151,7 +161,7 @@ export function TemplateVariableFields({
       })}
       {variables ? (
         <p className="text-[11px] text-muted-foreground">
-          Add a fallback after a bar for leads with no value, e.g. <code>{"{{lead_name|there}}"}</code>.
+          Lead details are linked automatically where the template makes them clear; edit any field to change it. Add a fallback after a bar for leads with no value, e.g. <code>{"{{lead_name|there}}"}</code>.
         </p>
       ) : null}
     </div>

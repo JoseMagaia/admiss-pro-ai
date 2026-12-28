@@ -144,16 +144,64 @@ export function resolveSlotValues(values: SlotValues | null | undefined, ctx: Re
   return out;
 }
 
+// Words that point at a lead detail, in the languages the templates are written in.
+const DETAIL_HINTS: Array<{ targets: string[]; words: RegExp }> = [
+  { targets: ["course_interest"], words: /\b(course|courses|program|programme|degree|curso|cursos|programa|formação|formacao)\b/i },
+  { targets: ["country_interest"], words: /\b(country|destination|pa[ií]s|destino|study in|estudar em|estudar no|estudar na)\b/i },
+  { targets: ["phone_number", "phone"], words: /\b(phone|mobile|whatsapp|telefone|telem[oó]vel|celular|n[uú]mero)\b/i },
+  { targets: ["lead_name", "name", "full_name"], words: /\b(full name|nome completo|name|nome)\b/i },
+];
+const GREETING_RE =
+  /(^|[\s¡])(hi|hello|hey|dear|welcome|ol[áa]|oi|hola|bonjour|caro|cara|prezado|prezada|estimado|estimada|bom dia|boa tarde|boa noite|good morning|good afternoon|good evening)[\s,!*_]*$/i;
+const NAME_TARGETS = ["first_name", "lead_name", "name", "full_name"];
+
+const firstKnown = (targets: string[], variables: string[]) => targets.find((t) => variables.includes(t));
+
+function guessVariable(token: string, text: string, variables: string[]): string | undefined {
+  if (variables.includes(token)) return token;
+  if (isNamed(token)) {
+    const plain = token.toLowerCase();
+    if (/first.?name|primeiro.?nome/.test(plain)) return firstKnown(NAME_TARGETS, variables);
+    for (const hint of DETAIL_HINTS) {
+      if (hint.words.test(plain.replace(/_/g, " "))) return firstKnown(hint.targets, variables);
+    }
+    return undefined;
+  }
+  // A numbered placeholder says nothing by itself, so read the words before it.
+  const at = text.search(new RegExp(`\\{\\{\\s*${token}\\s*\\}\\}`));
+  if (at < 0) return undefined;
+  // Only the words since the previous placeholder describe this one.
+  const window = text.slice(Math.max(0, at - 40), at);
+  const before = window.slice(window.lastIndexOf("}}") + 1);
+  if (GREETING_RE.test(before)) return firstKnown(NAME_TARGETS, variables);
+  const custom = variables.find((v) => v.includes("_") && before.toLowerCase().includes(v.replace(/_/g, " ")));
+  if (custom) return custom;
+  // The closest hint word before the placeholder wins.
+  let best: { index: number; name: string } | undefined;
+  for (const hint of DETAIL_HINTS) {
+    const name = firstKnown(hint.targets, variables);
+    if (!name) continue;
+    const matches = [...before.matchAll(new RegExp(hint.words.source, "gi"))];
+    const last = matches[matches.length - 1];
+    if (last && last.index !== undefined && (!best || last.index > best.index)) best = { index: last.index, name };
+  }
+  return best?.name;
+}
+
 /**
- * Starting values for a template whose placeholders are named after known
- * lead details, e.g. {{lead_name}} is bound to the lead's name automatically.
+ * Starting values for a template: each placeholder is linked to the lead
+ * detail it most likely stands for. Named placeholders match by name
+ * ({{lead_name}}); numbered ones are read from the words around them
+ * ("Hi {{1}}" is the lead's name). Anything unclear is left empty to fill in.
  */
 export function defaultBindings(components: TplComponent[] | null | undefined, variables: string[]): SlotValues {
   const out: SlotValues = {};
+  const textOf = (part: string) =>
+    String((components ?? []).find((c) => partType(c) === part.toUpperCase())?.text ?? "");
   for (const slot of templateSlots(components)) {
-    if (slot.kind === "text" && slot.part !== "button" && variables.includes(slot.token)) {
-      out[slot.key] = `{{${slot.token}}}`;
-    }
+    if (slot.kind !== "text" || slot.part === "button") continue;
+    const name = guessVariable(slot.token, textOf(slot.part), variables);
+    if (name) out[slot.key] = `{{${name}}}`;
   }
   return out;
 }

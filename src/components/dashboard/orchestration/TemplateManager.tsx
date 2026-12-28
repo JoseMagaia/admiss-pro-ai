@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, CheckCircle2, CloudUpload, FileText, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CloudUpload, FileText, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,7 +35,7 @@ function Counter({ value, limit }: { value: string; limit: number }) {
   );
 }
 
-export function TemplateManager() {
+export function TemplateManager({ onStartCampaign }: { onStartCampaign?: (template: WabaTemplateRow) => void }) {
   const qc = useQueryClient();
   const listFn = useServerFn(listWabaTemplates);
   const submitFn = useServerFn(submitWabaTemplate);
@@ -168,7 +168,12 @@ export function TemplateManager() {
                   <p className="mt-2 text-xs text-muted-foreground">Not sent to WhatsApp yet. Submit it for review to use it.</p>
                 ) : null}
               </div>
-              <div className="flex shrink-0 gap-1">
+              <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                {template.status === "APPROVED" && onStartCampaign ? (
+                  <Button size="sm" onClick={() => onStartCampaign(template)}>
+                    <Send className="mr-1.5 h-4 w-4" /> Start drip campaign
+                  </Button>
+                ) : null}
                 <Button variant="outline" size="sm" onClick={() => setEditing(template)}>Edit</Button>
                 {template.status === "DRAFT" || template.status === "REJECTED" ? (
                   <Button

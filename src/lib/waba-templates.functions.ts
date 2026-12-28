@@ -108,13 +108,38 @@ function metaError(result: unknown, fallback: string): string {
 // admins can create, submit, sync or delete them.
 export const listWabaTemplates = createServerFn({ method: "GET" }).handler(async () => {
   const { db } = await scoped(ANY_ROLE);
-  const [{ data: templates, error }, workspaces] = await Promise.all([
+  const [{ data: templates, error }, workspaces, { data: customVars }, { data: recent }] = await Promise.all([
     db.from("waba_templates").select("*").order("name", { ascending: true }).limit(1000),
     loadInboxes(db),
+    db.from("ai_variables").select("variable_name, variable_value").order("variable_name", { ascending: true }).limit(300),
+    db
+      .from("leads")
+      .select("lead_name, course_interest, country_interest, phone_number")
+      .not("lead_name", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1),
   ]);
+  // Details captured for the latest lead, used to preview a template with real values.
+  const sample: Record<string, string> = {};
+  const custom = (customVars as Array<{ variable_name: string; variable_value: string | null }> | null) ?? [];
+  for (const v of custom) sample[v.variable_name] = String(v.variable_value ?? "");
+  const lead = ((recent as Array<Record<string, string | null>> | null) ?? [])[0];
+  if (lead) {
+    const leadName = String(lead["lead_name"] ?? "").trim();
+    sample["lead_name"] = leadName;
+    sample["name"] = leadName;
+    sample["full_name"] = leadName;
+    sample["first_name"] = leadName.split(/\s+/)[0] ?? "";
+    sample["course_interest"] = String(lead["course_interest"] ?? "");
+    sample["country_interest"] = String(lead["country_interest"] ?? "");
+    sample["phone_number"] = String(lead["phone_number"] ?? "");
+    sample["phone"] = String(lead["phone_number"] ?? "");
+  }
   return {
     templates: (templates ?? []) as unknown as WabaTemplateRow[],
     workspaces,
+    customVariables: custom.map((v) => v.variable_name),
+    sample,
     error: error?.message ?? null,
   };
 });

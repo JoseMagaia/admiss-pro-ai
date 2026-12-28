@@ -6,6 +6,7 @@ import { WorkflowManager } from "./orchestration/WorkflowManager";
 import { ResponderAgentManager } from "./orchestration/ResponderAgentManager";
 import { CampaignManager } from "./orchestration/CampaignManager";
 import { TemplateManager } from "./orchestration/TemplateManager";
+import type { WabaTemplateRow } from "@/lib/waba-templates.functions";
 
 const SECTIONS = [
   { id: "workflows", label: "Workflows", icon: WorkflowIcon },
@@ -19,6 +20,8 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 export function OrchestrationTab() {
   const [section, setSection] = useState<SectionId>("workflows");
+  // Template chosen with "Start drip campaign"; opens a new campaign that sends it.
+  const [campaignTemplate, setCampaignTemplate] = useState<WabaTemplateRow | null>(null);
 
   return (
     <div className="grid gap-6 lg:grid-cols-[200px_1fr]">
@@ -28,7 +31,10 @@ export function OrchestrationTab() {
             key={s.id}
             type="button"
             variant="ghost"
-            onClick={() => setSection(s.id)}
+            onClick={() => {
+              setCampaignTemplate(null);
+              setSection(s.id);
+            }}
             className={cn(
               "justify-start gap-2 px-3 py-2 text-sm font-medium",
               section === s.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
@@ -42,8 +48,15 @@ export function OrchestrationTab() {
       <div>
         {section === "workflows" && <WorkflowManager />}
         {section === "agents" && <ResponderAgentManager />}
-        {section === "campaigns" && <CampaignManager />}
-        {section === "templates" && <TemplateManager />}
+        {section === "campaigns" && <CampaignManager key={campaignTemplate?.id ?? "list"} startFromTemplate={campaignTemplate} />}
+        {section === "templates" && (
+          <TemplateManager
+            onStartCampaign={(template) => {
+              setCampaignTemplate(template);
+              setSection("campaigns");
+            }}
+          />
+        )}
 
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSendComponents,
+  defaultBindings,
   missingSlots,
   renderTemplateText,
   resolveSlotValues,
@@ -67,5 +68,23 @@ describe("WhatsApp template variables", () => {
     expect(out[0]?.example).toEqual({ header_text: ["Ana"] });
     expect(out[1]?.example).toEqual({ body_text: [["Ana", "MBA"]] });
     expect(out[3]?.buttons?.[1]?.example).toEqual(["https://cal.com/sample"]);
+  });
+});
+
+describe("defaultBindings", () => {
+  const vars = ["first_name", "lead_name", "course_interest", "country_interest", "phone", "school_name"];
+  it("links numbered placeholders to the lead detail the wording points at", () => {
+    const tpl: TplComponent[] = [
+      { type: "BODY", text: "Olá {{1}}, o seu curso {{2}} no país {{3}} está confirmado. Código {{4}}." },
+    ];
+    expect(defaultBindings(tpl, vars)).toEqual({
+      "body:1": "{{first_name}}",
+      "body:2": "{{course_interest}}",
+      "body:3": "{{country_interest}}",
+    });
+  });
+  it("links named placeholders by name and leaves unknown ones empty", () => {
+    const tpl: TplComponent[] = [{ type: "BODY", text: "Hi {{lead_name}}, welcome to {{school_name}}. Ref {{ticket}}" }];
+    expect(defaultBindings(tpl, vars)).toEqual({ "body:lead_name": "{{lead_name}}", "body:school_name": "{{school_name}}" });
   });
 });

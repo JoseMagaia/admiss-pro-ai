@@ -14,6 +14,7 @@ import {
   Loader2,
   Paperclip,
   Image as ImageIcon,
+  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -128,7 +129,7 @@ type Options = {
   stages: Array<{ id: string; label: string; stage_keys: string[]; pipeline_name: string }>;
 };
 
-export function CampaignManager() {
+export function CampaignManager({ startFromTemplate = null }: { startFromTemplate?: WabaTemplateRow | null }) {
   const qc = useQueryClient();
   const listFn = useServerFn(listCampaigns);
   const delFn = useServerFn(deleteCampaign);
@@ -147,7 +148,11 @@ export function CampaignManager() {
   const { data } = useQuery({ queryKey: ["campaigns"], queryFn: () => listFn(), refetchInterval: 8000 });
   const campaigns = (data?.campaigns ?? []) as CampaignRow[];
 
-  const [editingId, setEditingId] = useState<string | null | "new">(null);
+  const [editingId, setEditingId] = useState<string | null | "new">(startFromTemplate ? "new" : null);
+  const [fromTemplate, setFromTemplate] = useState<WabaTemplateRow | null>(startFromTemplate);
+  const templatesFn = useServerFn(listWabaTemplates);
+  const { data: templatesData } = useQuery({ queryKey: ["waba-templates"], queryFn: () => templatesFn() });
+  const approvedTemplates = ((templatesData?.templates ?? []) as WabaTemplateRow[]).filter((t) => t.status === "APPROVED");
 
   const del = useMutation({
     mutationFn: (id: string) => delFn({ data: { id } }),
@@ -171,7 +176,16 @@ export function CampaignManager() {
   });
 
   if (editingId) {
-    return <CampaignEditor campaignId={editingId === "new" ? null : editingId} onBack={() => setEditingId(null)} />;
+    return (
+      <CampaignEditor
+        campaignId={editingId === "new" ? null : editingId}
+        fromTemplate={editingId === "new" ? fromTemplate : null}
+        onBack={() => {
+          setEditingId(null);
+          setFromTemplate(null);
+        }}
+      />
+    );
   }
 
   return (
@@ -300,9 +314,36 @@ export function CampaignManager() {
 
       {campaigns.length === 0 && <p className="text-sm text-muted-foreground">No campaigns yet.</p>}
 
-      <Button variant="outline" onClick={() => setEditingId("new")}>
-        <Plus className="mr-1 h-4 w-4" /> New Campaign
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={() => setEditingId("new")}>
+          <Plus className="mr-1 h-4 w-4" /> New Campaign
+        </Button>
+        <Select
+          value=""
+          onValueChange={(templateId) => {
+            const t = approvedTemplates.find((x) => x.id === templateId);
+            if (!t) return;
+            setFromTemplate(t);
+            setEditingId("new");
+          }}
+        >
+          <SelectTrigger className="w-64" aria-label="Start drip campaign from template" disabled={approvedTemplates.length === 0}>
+            <span className="flex items-center gap-1.5">
+              <FileText className="h-4 w-4" />
+              <SelectValue
+                placeholder={approvedTemplates.length === 0 ? "No approved templates yet" : "Start from a template…"}
+              />
+            </span>
+          </SelectTrigger>
+          <SelectContent>
+            {approvedTemplates.map((t) => (
+              <SelectItem key={t.id} value={t.id}>
+                {t.name} ({t.language})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
     </div>
   );
 }
@@ -333,7 +374,16 @@ function RateBadge({ label, value }: { label: string; value: number }) {
 
 /* ----------------------------- Editor ----------------------------- */
 
-function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onBack: () => void }) {
+function CampaignEditor({
+  campaignId,
+  onBack,
+  fromTemplate = null,
+}: {
+  campaignId: string | null;
+  onBack: () => void;
+  /** Approved template this new campaign broadcasts. */
+  fromTemplate?: WabaTemplateRow | null;
+}) {
   const qc = useQueryClient();
   const listFn = useServerFn(listCampaigns);
   const optsFn = useServerFn(getCampaignOptions);
@@ -355,17 +405,27 @@ function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onB
   const existing = (listData?.campaigns ?? []).find((c) => c.id === campaignId) as CampaignRow | undefined;
 
   const [id, setId] = useState<string | null>(campaignId);
-  const [name, setName] = useState(existing?.name ?? "");
+  const [name, setName] = useState(
+    existing?.name ?? (fromTemplate ? `${fromTemplate.name.replace(/_/g, " ")} broadcast` : ""),
+  );
   const [channel, setChannel] = useState(existing?.channel ?? "whatsapp");
-  const [workspaceId, setWorkspaceId] = useState<string | null>(existing?.workspace_id ?? null);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(existing?.workspace_id ?? fromTemplate?.workspace_id ?? null);
   const [template, setTemplate] = useState(existing?.message_template ?? "");
-  const [wabaTemplateId, setWabaTemplateId] = useState<string | null>(existing?.waba_template_id ?? null);
-  const [templateVars, setTemplateVars] = useState<SlotValues>(existing?.template_variables ?? {});
-  const [useWabaTemplate, setUseWabaTemplate] = useState(Boolean(existing?.waba_template_id));
+  const [wabaTemplateId, setWabaTemplateId] = useState<string | null>(existing?.waba_template_id ?? fromTemplate?.id ?? null);
+  const [templateVars, setTemplateVars] = useState<SlotValues>(
+    existing?.template_variables ?? (fromTemplate ? defaultBindings(fromTemplate.components, CAMPAIGN_VARIABLES) : {}),
+  );
+  const [useWabaTemplate, setUseWabaTemplate] = useState(Boolean(existing?.waba_template_id ?? fromTemplate));
   const templatesFn = useServerFn(listWabaTemplates);
   const { data: templatesData } = useQuery({ queryKey: ["waba-templates"], queryFn: () => templatesFn() });
   const wabaTemplates = (templatesData?.templates ?? []) as WabaTemplateRow[];
-  const wabaTemplate = wabaTemplates.find((t) => t.id === wabaTemplateId) ?? null;
+  const wabaTemplate =
+    wabaTemplates.find((t) => t.id === wabaTemplateId) ?? (fromTemplate?.id === wabaTemplateId ? fromTemplate : null);
+  // Built-in lead details plus the custom ones the assistant captures.
+  const campaignVariables = useMemo(
+    () => [...CAMPAIGN_VARIABLES, ...(templatesData?.customVariables ?? []).filter((v) => !CAMPAIGN_VARIABLES.includes(v))],
+    [templatesData?.customVariables],
+  );
   const [batchSize, setBatchSize] = useState(existing?.batch_size ?? 25);
   const [delaySeconds, setDelaySeconds] = useState(existing?.delay_seconds ?? 2);
   const [sendRate, setSendRate] = useState(existing?.send_rate_per_min ?? 60);
@@ -523,7 +583,7 @@ function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onB
                   onValueChange={(value) => {
                     const t = wabaTemplates.find((x) => x.id === value);
                     setWabaTemplateId(value || null);
-                    setTemplateVars(defaultBindings(t?.components, CAMPAIGN_VARIABLES));
+                    setTemplateVars(defaultBindings(t?.components, campaignVariables));
                     // A template can only go out from the WhatsApp account that owns it.
                     if (t) setWorkspaceId(t.workspace_id);
                   }}
@@ -551,7 +611,7 @@ function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onB
                     components={wabaTemplate.components}
                     values={templateVars}
                     onChange={setTemplateVars}
-                    variables={CAMPAIGN_VARIABLES}
+                    variables={campaignVariables}
                     mediaHint="Leave empty to use the media attachment below."
                   />
                   {missingSlots(wabaTemplate.components, templateVars).some((s) => s.kind === "text") ? (
@@ -564,7 +624,13 @@ function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onB
                 </>
               ) : null}
             </div>
-            {wabaTemplate ? <TemplatePreview components={wabaTemplate.components} values={templateVars} /> : null}
+            {wabaTemplate ? (
+              <TemplatePreview
+                components={wabaTemplate.components}
+                values={templateVars}
+                {...(templatesData?.sample ? { sample: templatesData.sample } : {})}
+              />
+            ) : null}
           </div>
         ) : null}
 

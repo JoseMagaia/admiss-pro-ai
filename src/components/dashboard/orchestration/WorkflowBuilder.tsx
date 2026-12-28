@@ -12,11 +12,12 @@ import {
   type Edge,
   type Connection,
   type NodeProps,
+  type ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useQueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Save, Plus, MessageSquare, Zap, Trash2, X, Workflow as WorkflowIcon, Paperclip, Image as ImageIcon, Loader2, GitBranch, Tag } from "lucide-react";
+import { Save, Plus, MessageSquare, Zap, Trash2, X, Workflow as WorkflowIcon, Paperclip, Image as ImageIcon, Loader2, GitBranch, Tag, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -39,7 +40,7 @@ import {
 } from "@/lib/meeting-outcomes";
 import { upsertWorkflow, uploadMessageAttachment } from "@/lib/dashboard.functions";
 import { listWabaTemplates, type WabaTemplateRow } from "@/lib/waba-templates.functions";
-import { defaultBindings, type SlotValues } from "@/lib/waba-template-vars";
+import { defaultBindings, renderTemplateText, type SlotValues } from "@/lib/waba-template-vars";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TemplatePreview, TemplateVariableFields } from "../templates/TemplateFields";
 
@@ -140,19 +141,32 @@ function MessageNode({ data, selected }: NodeProps) {
     index?: number;
     templateId?: string | null;
     templateName?: string;
+    templateMode?: boolean;
+    templatePreview?: string;
   };
   const countdown = (d.anchor ?? "wait") !== "wait";
+  const isTemplate = d.templateMode ?? Boolean(d.templateId);
   return (
     <div
-      className={`w-52 rounded-xl border-2 bg-card px-4 py-2 shadow-card ${selected ? "border-primary" : "border-border"}`}
+      className={`w-52 rounded-xl border-2 px-4 py-2 shadow-card bg-card ${selected ? "border-primary" : isTemplate ? "border-dashed border-primary/50" : "border-border"}`}
     >
       <Handle type="target" position={Position.Top} />
       <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-        <MessageSquare className="h-3.5 w-3.5" /> Message {(d.index ?? 0) + 1}
+        {isTemplate ? <FileText className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
+        {isTemplate ? "Template message" : "Message"} {(d.index ?? 0) + 1}
       </div>
-      <p className="mt-1 line-clamp-2 text-xs text-foreground/80">
-        {d.templateId ? `WhatsApp template: ${d.templateName || "selected"}` : d.content || "(empty message)"}
-      </p>
+      {isTemplate ? (
+        <>
+          <p className="mt-1 truncate text-xs font-medium text-foreground">
+            {d.templateId ? d.templateName || "Template selected" : "Choose a template"}
+          </p>
+          {d.templateId && d.templatePreview ? (
+            <p className="mt-0.5 line-clamp-2 text-xs text-foreground/80">{d.templatePreview}</p>
+          ) : null}
+        </>
+      ) : (
+        <p className="mt-1 line-clamp-2 text-xs text-foreground/80">{d.content || "(empty message)"}</p>
+      )}
       <p
         className={`mt-1 text-[10px] ${countdown ? "font-semibold text-accent-foreground" : "text-muted-foreground"}`}
       >
@@ -414,7 +428,8 @@ export function WorkflowBuilder({
   // Workflows selectable in a "call workflow" step (excludes the current one).
   const callableWorkflows = (workflows ?? []).filter((w) => w.id !== initial.id);
 
-  const addStepNode = (type: "message" | "workflow" | "condition" | "action") => {
+  const flowRef = useRef<ReactFlowInstance | null>(null);
+  const addStepNode = (type: "message" | "workflow" | "condition" | "action", asTemplate = false) => {
     const prefix = { message: "m", workflow: "w", condition: "c", action: "a" }[type];
     const id = `${prefix}${Date.now()}`;
     const sources = new Set(edges.map((e) => e.source));
@@ -432,7 +447,7 @@ export function WorkflowBuilder({
       workflow: { targetWorkflowId: "", targetWorkflowName: "" },
       condition: { conditionField: "qualification_status", conditionOperator: "equals", conditionValue: "" },
       action: { actionType: "add_tag", actionValue: "", actionField: "", actionWorkflowId: null },
-      message: { content: "", index: messageCount },
+      message: { content: "", index: messageCount, ...(asTemplate ? { templateMode: true } : {}) },
     };
     const newNode: Node = {
       id,
@@ -443,9 +458,12 @@ export function WorkflowBuilder({
     setNodes((nds) => [...nds, newNode]);
     if (tail) setEdges((eds) => addEdge({ source: tail.id, target: id, sourceHandle: null, targetHandle: null }, eds));
     setSelectedId(id);
+    // Bring the new step into view once it has been drawn.
+    setTimeout(() => flowRef.current?.fitView({ padding: 0.2, duration: 200, maxZoom: 1 }), 50);
   };
 
   const addMessage = () => addStepNode("message");
+  const addTemplateMessage = () => addStepNode("message", true);
   const addWorkflowStep = () => addStepNode("workflow");
   const addCondition = () => addStepNode("condition");
   const addAction = () => addStepNode("action");
@@ -697,6 +715,9 @@ export function WorkflowBuilder({
           <Button variant="outline" size="sm" onClick={addMessage}>
             <Plus className="mr-1 h-4 w-4" /> Add message step
           </Button>
+          <Button variant="outline" size="sm" onClick={addTemplateMessage}>
+            <FileText className="mr-1 h-4 w-4" /> Add template message
+          </Button>
           <Button variant="outline" size="sm" onClick={addWorkflowStep}>
             <WorkflowIcon className="mr-1 h-4 w-4" /> Call workflow step
           </Button>
@@ -720,6 +741,10 @@ export function WorkflowBuilder({
             onNodeClick={(_, n) => setSelectedId(n.id)}
             nodeTypes={nodeTypes}
             fitView
+            fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+            onInit={(instance) => {
+              flowRef.current = instance;
+            }}
             proOptions={{ hideAttribution: true }}
           >
             <Background />
@@ -892,7 +917,7 @@ export function WorkflowBuilder({
                       updateSelected(
                         useTemplate
                           ? { templateMode: true }
-                          : { templateMode: false, templateId: null, templateName: "", templateVars: {} },
+                          : { templateMode: false, templateId: null, templateName: "", templateVars: {}, templatePreview: "" },
                       )
                     }
                   />
@@ -901,10 +926,12 @@ export function WorkflowBuilder({
                     value={stepTemplate?.id ?? ""}
                     onValueChange={(id) => {
                       const t = wabaTemplates.find((x) => x.id === id);
+                      const templateVars = defaultBindings(t?.components, allVariables);
                       updateSelected({
                         templateId: id,
                         templateName: t?.name ?? "",
-                        templateVars: defaultBindings(t?.components, allVariables),
+                        templateVars,
+                        templatePreview: renderTemplateText(t?.components, templateVars, { buttons: false }),
                       });
                     }}
                   >
@@ -929,10 +956,19 @@ export function WorkflowBuilder({
                       <TemplateVariableFields
                         components={stepTemplate.components}
                         values={stepTemplateVars}
-                        onChange={(next) => updateSelected({ templateVars: next })}
+                        onChange={(next) =>
+                          updateSelected({
+                            templateVars: next,
+                            templatePreview: renderTemplateText(stepTemplate.components, next, { buttons: false }),
+                          })
+                        }
                         variables={allVariables}
                       />
-                      <TemplatePreview components={stepTemplate.components} values={stepTemplateVars} />
+                      <TemplatePreview
+                        components={stepTemplate.components}
+                        values={stepTemplateVars}
+                        {...(templatesData?.sample ? { sample: templatesData.sample } : {})}
+                      />
                       <p className="text-[11px] text-muted-foreground">
                         Sent as an official template, so it arrives even when the lead hasn&apos;t replied in 24 hours.
                       </p>
