@@ -14,7 +14,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useQueryClient, useMutation } from "@tanstack/react-query";
+import { useQueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Save, Plus, MessageSquare, Zap, Trash2, X, Workflow as WorkflowIcon, Paperclip, Image as ImageIcon, Loader2, GitBranch, Tag } from "lucide-react";
 import { toast } from "sonner";
@@ -38,6 +38,10 @@ import {
   type TemplateStep,
 } from "@/lib/meeting-outcomes";
 import { upsertWorkflow, uploadMessageAttachment } from "@/lib/dashboard.functions";
+import { listWabaTemplates, type WabaTemplateRow } from "@/lib/waba-templates.functions";
+import { defaultBindings, type SlotValues } from "@/lib/waba-template-vars";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TemplatePreview, TemplateVariableFields } from "../templates/TemplateFields";
 
 // Media attached to a workflow message step.
 export type StepMedia = {
@@ -80,6 +84,20 @@ interface MiniWorkspace {
   name: string;
 }
 
+// Switch a message step between free text and an official WhatsApp template.
+function StepModeToggle({ template, onChange }: { template: boolean; onChange: (useTemplate: boolean) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-1 rounded-md border bg-muted/30 p-1" role="group" aria-label="Message type">
+      <Button type="button" size="sm" variant={template ? "ghost" : "secondary"} onClick={() => onChange(false)}>
+        Custom message
+      </Button>
+      <Button type="button" size="sm" variant={template ? "secondary" : "ghost"} onClick={() => onChange(true)}>
+        WhatsApp template
+      </Button>
+    </div>
+  );
+}
+
 function TriggerNode({ data }: NodeProps) {
   const d = data as { label?: string };
   return (
@@ -120,6 +138,8 @@ function MessageNode({ data, selected }: NodeProps) {
     offsetValue?: number;
     offsetUnit?: string;
     index?: number;
+    templateId?: string | null;
+    templateName?: string;
   };
   const countdown = (d.anchor ?? "wait") !== "wait";
   return (
@@ -130,7 +150,9 @@ function MessageNode({ data, selected }: NodeProps) {
       <div className="flex items-center gap-2 text-xs font-semibold text-primary">
         <MessageSquare className="h-3.5 w-3.5" /> Message {(d.index ?? 0) + 1}
       </div>
-      <p className="mt-1 line-clamp-2 text-xs text-foreground/80">{d.content || "(empty message)"}</p>
+      <p className="mt-1 line-clamp-2 text-xs text-foreground/80">
+        {d.templateId ? `WhatsApp template: ${d.templateName || "selected"}` : d.content || "(empty message)"}
+      </p>
       <p
         className={`mt-1 text-[10px] ${countdown ? "font-semibold text-accent-foreground" : "text-muted-foreground"}`}
       >
@@ -324,6 +346,9 @@ export function WorkflowBuilder({
   const qc = useQueryClient();
   const saveFn = useServerFn(upsertWorkflow);
   const uploadFn = useServerFn(uploadMessageAttachment);
+  const templatesFn = useServerFn(listWabaTemplates);
+  const { data: templatesData } = useQuery({ queryKey: ["waba-templates"], queryFn: () => templatesFn() });
+  const wabaTemplates = (templatesData?.templates ?? []) as WabaTemplateRow[];
   const stepMediaInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadingStepMedia, setUploadingStepMedia] = useState(false);
 
@@ -434,6 +459,15 @@ export function WorkflowBuilder({
   const selectedIsCondition = selected?.type === "condition";
   const selectedIsAction = selected?.type === "action";
   const selectedIsMessage = selected?.type === "message" || selected?.type === undefined;
+
+  const selectedData = (selected?.data ?? {}) as {
+    templateMode?: boolean;
+    templateId?: string | null;
+    templateVars?: SlotValues;
+  };
+  const stepUsesTemplate = Boolean(selectedIsMessage && (selectedData.templateMode ?? Boolean(selectedData.templateId)));
+  const stepTemplate = wabaTemplates.find((t) => t.id === selectedData.templateId) ?? null;
+  const stepTemplateVars = selectedData.templateVars ?? {};
 
   const updateSelected = (patch: Record<string, unknown>) => {
     setNodes((nds) =>
@@ -850,8 +884,64 @@ export function WorkflowBuilder({
                     if the target list looks empty.
                   </p>
                 </div>
+              ) : selectedIsMessage && stepUsesTemplate ? (
+                <div className="space-y-2">
+                  <StepModeToggle
+                    template
+                    onChange={(useTemplate) =>
+                      updateSelected(
+                        useTemplate
+                          ? { templateMode: true }
+                          : { templateMode: false, templateId: null, templateName: "", templateVars: {} },
+                      )
+                    }
+                  />
+                  <Label>WhatsApp template</Label>
+                  <Select
+                    value={stepTemplate?.id ?? ""}
+                    onValueChange={(id) => {
+                      const t = wabaTemplates.find((x) => x.id === id);
+                      updateSelected({
+                        templateId: id,
+                        templateName: t?.name ?? "",
+                        templateVars: defaultBindings(t?.components, allVariables),
+                      });
+                    }}
+                  >
+                    <SelectTrigger aria-label="WhatsApp template">
+                      <SelectValue placeholder="Choose an approved template" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {wabaTemplates.map((t) => (
+                        <SelectItem key={t.id} value={t.id} disabled={t.status !== "APPROVED"}>
+                          {t.name} ({t.language}){t.status !== "APPROVED" ? ` — ${t.status.toLowerCase()}` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {wabaTemplates.length === 0 ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      No templates yet. Sync them from WhatsApp in the Templates section first.
+                    </p>
+                  ) : null}
+                  {stepTemplate ? (
+                    <>
+                      <TemplateVariableFields
+                        components={stepTemplate.components}
+                        values={stepTemplateVars}
+                        onChange={(next) => updateSelected({ templateVars: next })}
+                        variables={allVariables}
+                      />
+                      <TemplatePreview components={stepTemplate.components} values={stepTemplateVars} />
+                      <p className="text-[11px] text-muted-foreground">
+                        Sent as an official template, so it arrives even when the lead hasn&apos;t replied in 24 hours.
+                      </p>
+                    </>
+                  ) : null}
+                </div>
               ) : selectedIsMessage ? (
                 <div className="space-y-1.5">
+                  <StepModeToggle template={false} onChange={(useTemplate) => updateSelected({ templateMode: useTemplate })} />
                   <Label>Message content</Label>
                   <Textarea
                     ref={messageRef}
@@ -875,7 +965,7 @@ export function WorkflowBuilder({
                 </div>
               ) : null}
 
-              {selectedIsMessage ? (
+              {selectedIsMessage && !stepUsesTemplate ? (
                 <>
                   {/* Media attachment for this message step */}
                   <div className="space-y-1.5 rounded-md border bg-muted/20 p-2">

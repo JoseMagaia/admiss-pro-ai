@@ -634,7 +634,9 @@ export type Database = {
           space_id: string
           start_at: string | null
           status: string
+          template_variables: NonNullable<Json>
           updated_at: string
+          waba_template_id: string | null
           workspace_id: string | null
         }
         ComputedFields: never
@@ -661,7 +663,9 @@ export type Database = {
           space_id: string
           start_at?: string | null
           status?: string
+          template_variables?: NonNullable<Json>
           updated_at?: string
+          waba_template_id?: string | null
           workspace_id?: string | null
         }
         Update: {
@@ -687,10 +691,20 @@ export type Database = {
           space_id?: string
           start_at?: string | null
           status?: string
+          template_variables?: NonNullable<Json>
           updated_at?: string
+          waba_template_id?: string | null
           workspace_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "campaigns_waba_template_id_fkey"
+            columns: ["waba_template_id"]
+            isOneToOne: false
+            referencedRelation: "waba_templates"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       chatwoot_workspaces: {
         Row: {

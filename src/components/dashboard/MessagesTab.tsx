@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ChatTemplatePicker } from "./templates/ChatTemplatePicker";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Search,
@@ -990,6 +991,14 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                   >
                     {recording ? <StopCircle className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                   </Button>
+                  {activePhone ? (
+                    <ChatTemplatePicker
+                      phone={activePhone}
+                      {...(sendWorkspace ? { workspaceId: sendWorkspace } : {})}
+                      disabled={uploading || recording}
+                      onInsert={(text) => setDraft((current) => (current.trim() ? `${current}\n${text}` : text))}
+                    />
+                  ) : null}
                   <span className="text-[11px] text-muted-foreground">Send from</span>
                   <Select
                     value={sendWorkspace || "__default"}

@@ -1,9 +1,8 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, CloudUpload, FileText, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CloudUpload, FileText, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,11 +14,14 @@ import {
   saveWabaTemplate,
   submitWabaTemplate,
   syncWabaTemplates,
+  type WabaInbox,
   type WabaTemplateComponent,
   type WabaTemplateRow,
 } from "@/lib/waba-templates.functions";
+import { readExamples, renderTemplateText, templateSlots, type SlotValues } from "@/lib/waba-template-vars";
+import { TemplatePreview, TemplateStatusBadge, TemplateVariableFields } from "../templates/TemplateFields";
 
-type Workspace = { id: string; name: string };
+type Workspace = WabaInbox;
 type EditorButton = { type: "QUICK_REPLY" | "URL" | "PHONE_NUMBER"; text: string; value: string };
 
 // Shows length against Meta's recommended limit without blocking typing.
@@ -31,13 +33,6 @@ function Counter({ value, limit }: { value: string; limit: number }) {
       {over ? " — Meta may reject text longer than this" : ""}
     </p>
   );
-}
-
-function statusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "APPROVED") return "default";
-  if (status === "REJECTED" || status === "DISABLED") return "destructive";
-  if (status === "PENDING" || status === "IN_APPEAL") return "secondary";
-  return "outline";
 }
 
 export function TemplateManager() {
@@ -54,10 +49,15 @@ export function TemplateManager() {
   const submit = useMutation({
     mutationFn: (id: string) => submitFn({ data: { id } }),
     onSuccess: (result) => {
-      if (!result.ok) return toast.error(result.error ?? "Submission failed");
-      toast.success("Template submitted to Meta");
       qc.invalidateQueries({ queryKey: ["waba-templates"] });
+      if (!result.ok) return toast.error(result.error ?? "Submission failed");
+      toast.success(
+        result.status === "APPROVED"
+          ? "WhatsApp approved the template"
+          : "Sent to WhatsApp for review. Sync later to see the decision.",
+      );
     },
+    onError: () => toast.error("Submission failed"),
   });
   const remove = useMutation({
     mutationFn: (id: string) => deleteFn({ data: { id } }),
@@ -70,10 +70,13 @@ export function TemplateManager() {
   const sync = useMutation({
     mutationFn: (workspaceId: string) => syncFn({ data: { workspaceId } }),
     onSuccess: (result) => {
-      if (!result.ok) return toast.error(result.error ?? "Sync failed");
-      toast.success(`Synced ${result.count ?? 0} templates`);
       qc.invalidateQueries({ queryKey: ["waba-templates"] });
+      qc.invalidateQueries({ queryKey: ["chat-templates"] });
+      const summary = `${result.created} new, ${result.updated} refreshed`;
+      if (!result.ok) return toast.error(result.total > 0 ? `${summary}. ${result.error}` : (result.error ?? "Sync failed"));
+      toast.success(result.total === 0 ? "This WhatsApp account has no templates yet" : `Synced: ${summary}`);
     },
+    onError: () => toast.error("Sync failed"),
   });
 
   if (editing) {
@@ -98,8 +101,20 @@ export function TemplateManager() {
         </div>
         <div className="flex flex-wrap gap-2">
           {workspaces.map((workspace) => (
-            <Button key={workspace.id} variant="outline" size="sm" onClick={() => sync.mutate(workspace.id)} disabled={sync.isPending}>
-              <RefreshCw className="mr-1.5 h-4 w-4" /> Sync {workspace.name}
+            <Button
+              key={workspace.id}
+              variant="outline"
+              size="sm"
+              onClick={() => sync.mutate(workspace.id)}
+              disabled={sync.isPending || !workspace.can_sync}
+              title={workspace.can_sync ? undefined : `Missing: ${workspace.missing.join(", ")}`}
+            >
+              {sync.isPending && sync.variables === workspace.id ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="mr-1.5 h-4 w-4" />
+              )}
+              Sync {workspace.name}
             </Button>
           ))}
           <Button size="sm" onClick={() => setEditing("new")} disabled={workspaces.length === 0}>
@@ -111,6 +126,23 @@ export function TemplateManager() {
       {workspaces.length === 0 ? (
         <div className="border-l-4 border-warning bg-muted/30 p-4 text-sm">Connect and enable an official WhatsApp Cloud inbox before creating templates.</div>
       ) : null}
+      {workspaces.some((w) => w.missing.length > 0) ? (
+        <div className="space-y-1 rounded-lg border bg-muted/30 p-3 text-sm">
+          <p className="flex items-center gap-1.5 font-medium">
+            <AlertTriangle className="h-4 w-4 text-destructive" /> Some inboxes can&apos;t use templates yet
+          </p>
+          <ul className="space-y-0.5 text-muted-foreground">
+            {workspaces
+              .filter((w) => w.missing.length > 0)
+              .map((w) => (
+                <li key={w.id}>
+                  <span className="font-medium text-foreground">{w.name}</span> is missing: {w.missing.join(", ")}. Add
+                  {w.missing.length > 1 ? " them" : " it"} under Settings → Workspaces.
+                </li>
+              ))}
+          </ul>
+        </div>
+      ) : null}
       {isPending ? <p className="text-sm text-muted-foreground">Loading templates…</p> : null}
       <div className="grid gap-3 xl:grid-cols-2">
         {templates.map((template) => (
@@ -120,19 +152,47 @@ export function TemplateManager() {
                 <div className="flex flex-wrap items-center gap-2">
                   <FileText className="h-4 w-4 text-primary" />
                   <h3 className="truncate font-semibold">{template.name}</h3>
-                  <Badge variant={statusVariant(template.status)}>{template.status}</Badge>
+                  <TemplateStatusBadge status={template.status} />
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">{template.category} · {template.language}</p>
-                {template.rejection_reason ? <p className="mt-2 text-sm text-destructive">{template.rejection_reason}</p> : null}
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {template.category} · {template.language} ·{" "}
+                  {workspaces.find((w) => w.id === template.workspace_id)?.name ?? "Unknown inbox"}
+                </p>
+                <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-sm text-foreground/80">
+                  {renderTemplateText(template.components, {}, { buttons: false })}
+                </p>
+                {template.rejection_reason ? (
+                  <p className="mt-2 text-sm text-destructive">Rejected by WhatsApp: {template.rejection_reason}</p>
+                ) : null}
+                {template.status === "DRAFT" ? (
+                  <p className="mt-2 text-xs text-muted-foreground">Not sent to WhatsApp yet. Submit it for review to use it.</p>
+                ) : null}
               </div>
               <div className="flex shrink-0 gap-1">
                 <Button variant="outline" size="sm" onClick={() => setEditing(template)}>Edit</Button>
                 {template.status === "DRAFT" || template.status === "REJECTED" ? (
-                  <Button size="icon" variant="ghost" title="Submit to Meta" onClick={() => submit.mutate(template.id)}>
-                    <CloudUpload className="h-4 w-4" />
+                  <Button
+                    size="sm"
+                    disabled={submit.isPending}
+                    onClick={() => submit.mutate(template.id)}
+                  >
+                    {submit.isPending && submit.variables === template.id ? (
+                      <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    ) : (
+                      <CloudUpload className="mr-1.5 h-4 w-4" />
+                    )}
+                    Submit
                   </Button>
                 ) : null}
-                <Button size="icon" variant="ghost" title="Delete template" onClick={() => remove.mutate(template.id)}>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  title="Delete template"
+                  aria-label={`Delete ${template.name}`}
+                  onClick={() => {
+                    if (confirm(`Delete "${template.name}"? It is also removed from WhatsApp.`)) remove.mutate(template.id);
+                  }}
+                >
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>
               </div>
@@ -155,6 +215,13 @@ function TemplateEditor({
   onDone: () => void;
 }) {
   const saveFn = useServerFn(saveWabaTemplate);
+  const submitFn = useServerFn(submitWabaTemplate);
+  // A photo, video or document header comes from WhatsApp and is kept as is.
+  const mediaHeader = useMemo(
+    () => (initial?.components ?? []).find((part) => part.type === "HEADER" && part.format && part.format !== "TEXT") ?? null,
+    [initial],
+  );
+  const [samples, setSamples] = useState<SlotValues>(() => readExamples(initial?.components ?? []));
   const initialParts = useMemo(() => {
     const components = initial?.components ?? [];
     return {
@@ -176,10 +243,10 @@ function TemplateEditor({
   const [body, setBody] = useState(initialParts.body);
   const [footer, setFooter] = useState(initialParts.footer);
   const [buttons, setButtons] = useState(initialParts.buttons);
-  const save = useMutation({
-    mutationFn: () => {
+  const draftComponents = useMemo(() => {
       const components: WabaTemplateComponent[] = [];
-      if (header.trim()) components.push({ type: "HEADER", format: "TEXT", text: header.trim() });
+      if (mediaHeader) components.push(mediaHeader);
+      else if (header.trim()) components.push({ type: "HEADER", format: "TEXT", text: header.trim() });
       components.push({ type: "BODY", text: body.trim() });
       if (footer.trim()) components.push({ type: "FOOTER", text: footer.trim() });
       const cleanButtons = buttons.filter((b) => b.text.trim());
@@ -194,13 +261,45 @@ function TemplateEditor({
                 : { type: "QUICK_REPLY", text: b.text.trim() },
           ),
         });
-      return saveFn({ data: { id: initial?.id, workspaceId, name, language, category, components } });
+      return components;
+  }, [mediaHeader, header, body, footer, buttons]);
+  const slots = templateSlots(draftComponents).filter((s) => s.kind === "text");
+  const missingSamples = slots.filter((s) => !String(samples[s.key] ?? "").trim());
+  const save = useMutation({
+    mutationFn: async (andSubmit: boolean) => {
+      const saved = await saveFn({
+        data: {
+          ...(initial?.id ? { id: initial.id } : {}),
+          workspaceId,
+          name,
+          language,
+          category,
+          components: draftComponents,
+          samples,
+        },
+      });
+      const savedId = (saved.template as { id?: string } | null)?.id;
+      if (!saved.ok || !andSubmit || !savedId) return { ...saved, submitted: false, status: null as string | null };
+      const submitted = await submitFn({ data: { id: savedId } });
+      return { ok: submitted.ok, error: submitted.error, submitted: true, status: submitted.status };
     },
     onSuccess: (result) => {
-      if (!result.ok) return toast.error(result.error ?? "Save failed");
-      toast.success("Template saved as draft");
+      if (!result.ok) {
+        toast.error(result.error ?? "Save failed");
+        // The draft itself was saved when only the submission failed.
+        if (result.submitted) onDone();
+        return;
+      }
+      toast.success(
+        result.submitted
+          ? result.status === "APPROVED"
+            ? "WhatsApp approved the template"
+            : "Saved and sent to WhatsApp for review"
+          : "Template saved as draft",
+      );
       onDone();
     },
+    onError: () => toast.error("Save failed"),
   });
 
   return (
@@ -220,7 +319,7 @@ function TemplateEditor({
             <div className="space-y-1.5"><Label>Category</Label><Select value={category} onValueChange={(value) => setCategory(value as WabaTemplateRow["category"])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="MARKETING">Marketing</SelectItem><SelectItem value="UTILITY">Utility</SelectItem><SelectItem value="AUTHENTICATION">Authentication</SelectItem></SelectContent></Select></div>
             <div className="space-y-1.5"><Label>Language</Label><Input value={language} onChange={(event) => setLanguage(event.target.value)} placeholder="en_US" /></div>
           </div>
-          <div className="space-y-1.5"><Label>Header</Label><Input value={header} onChange={(event) => setHeader(event.target.value)} placeholder="Optional short heading" /><Counter value={header} limit={60} /></div>
+          <div className="space-y-1.5"><Label>Header</Label>{mediaHeader ? <p className="text-sm text-muted-foreground">This template has a {String(mediaHeader.format).toLowerCase()} header set in WhatsApp. It is kept unchanged.</p> : <><Input value={header} onChange={(event) => setHeader(event.target.value)} placeholder="Optional short heading" /><Counter value={header} limit={60} /></>}</div>
           <div className="space-y-1.5"><Label>Body</Label><Textarea value={body} onChange={(event) => setBody(event.target.value)} rows={8} placeholder="Hello {{1}}, your appointment is confirmed for {{2}}." /><Counter value={body} limit={1024} /><p className="text-xs text-muted-foreground">Use numbered Meta variables such as {"{{1}}"} and {"{{2}}"}.</p></div>
           <div className="space-y-1.5"><Label>Footer</Label><Input value={footer} onChange={(event) => setFooter(event.target.value)} placeholder="Optional footer" /><Counter value={footer} limit={60} /></div>
           <div className="space-y-2">
@@ -245,19 +344,37 @@ function TemplateEditor({
               );
             })}
           </div>
-          <Button onClick={() => save.mutate()} disabled={!workspaceId || !name || !body.trim() || save.isPending}><CheckCircle2 className="mr-1.5 h-4 w-4" /> Save draft</Button>
+          {slots.length > 0 ? (
+            <div className="space-y-2 rounded-md border p-3">
+              <div>
+                <Label>Sample values</Label>
+                <p className="text-xs text-muted-foreground">
+                  WhatsApp needs a realistic example for every placeholder before it reviews a template.
+                </p>
+              </div>
+              <TemplateVariableFields
+                components={draftComponents}
+                values={samples}
+                onChange={setSamples}
+              />
+            </div>
+          ) : null}
+          {initial?.meta_template_id && initial.status === "APPROVED" ? (
+            <p className="text-xs text-muted-foreground">
+              Saving changes turns this approved template back into a draft until WhatsApp reviews it again.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => save.mutate(false)} disabled={!workspaceId || !name || !body.trim() || save.isPending}><CheckCircle2 className="mr-1.5 h-4 w-4" /> Save draft</Button>
+            <Button onClick={() => save.mutate(true)} disabled={!workspaceId || !name || !body.trim() || missingSamples.length > 0 || save.isPending}>
+              {save.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CloudUpload className="mr-1.5 h-4 w-4" />} Save and submit for review
+            </Button>
+            {missingSamples.length > 0 ? <p className="text-xs text-muted-foreground">Add a sample value for each placeholder to submit.</p> : null}
+          </div>
         </div>
         <aside className="lg:sticky lg:top-4 lg:self-start">
           <p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">WhatsApp preview</p>
-          <div className="min-h-96 rounded-lg border bg-muted p-4">
-            <div className="ml-auto max-w-[92%] rounded-lg rounded-tr-sm bg-card p-3 shadow-sm">
-              {header ? <p className="font-semibold">{header}</p> : null}
-              <p className="mt-1 whitespace-pre-wrap text-sm">{body || "Your template message will appear here."}</p>
-              {footer ? <p className="mt-2 text-xs text-muted-foreground">{footer}</p> : null}
-              <p className="mt-1 text-right text-[10px] text-muted-foreground">12:30</p>
-              {buttons.filter((b) => b.text).map((button, index) => <div key={index} className="mt-2 border-t pt-2 text-center text-sm font-medium text-primary"><Send className="mr-1 inline h-3.5 w-3.5" />{button.text}</div>)}
-            </div>
-          </div>
+          <TemplatePreview components={draftComponents} values={samples} className="min-h-64" />
         </aside>
       </div>
     </div>

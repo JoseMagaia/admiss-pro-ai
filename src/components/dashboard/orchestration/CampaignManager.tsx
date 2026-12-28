@@ -45,6 +45,12 @@ import {
   type CampaignButton,
 } from "@/lib/campaigns.functions";
 import { listWorkflows, uploadMessageAttachment } from "@/lib/dashboard.functions";
+import { listWabaTemplates, type WabaTemplateRow } from "@/lib/waba-templates.functions";
+import { defaultBindings, missingSlots, type SlotValues } from "@/lib/waba-template-vars";
+import { TemplatePreview, TemplateVariableFields } from "../templates/TemplateFields";
+
+// Lead details a campaign can drop into a template placeholder.
+const CAMPAIGN_VARIABLES = ["first_name", "name", "lead_name", "course_interest", "country_interest", "phone"];
 
 const CHANNELS = [
   { id: "whatsapp", label: "WhatsApp" },
@@ -353,6 +359,13 @@ function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onB
   const [channel, setChannel] = useState(existing?.channel ?? "whatsapp");
   const [workspaceId, setWorkspaceId] = useState<string | null>(existing?.workspace_id ?? null);
   const [template, setTemplate] = useState(existing?.message_template ?? "");
+  const [wabaTemplateId, setWabaTemplateId] = useState<string | null>(existing?.waba_template_id ?? null);
+  const [templateVars, setTemplateVars] = useState<SlotValues>(existing?.template_variables ?? {});
+  const [useWabaTemplate, setUseWabaTemplate] = useState(Boolean(existing?.waba_template_id));
+  const templatesFn = useServerFn(listWabaTemplates);
+  const { data: templatesData } = useQuery({ queryKey: ["waba-templates"], queryFn: () => templatesFn() });
+  const wabaTemplates = (templatesData?.templates ?? []) as WabaTemplateRow[];
+  const wabaTemplate = wabaTemplates.find((t) => t.id === wabaTemplateId) ?? null;
   const [batchSize, setBatchSize] = useState(existing?.batch_size ?? 25);
   const [delaySeconds, setDelaySeconds] = useState(existing?.delay_seconds ?? 2);
   const [sendRate, setSendRate] = useState(existing?.send_rate_per_min ?? 60);
@@ -401,6 +414,8 @@ function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onB
         channel: channel as "whatsapp" | "sms" | "email" | "other",
         workspace_id: workspaceId,
         message_template: template,
+        waba_template_id: useWabaTemplate ? wabaTemplateId : null,
+        template_variables: useWabaTemplate ? templateVars : {},
         message_variations: variations.map((v) => v.trim()).filter(Boolean),
         batch_size: Number(batchSize),
         delay_seconds: Number(delaySeconds),
@@ -481,7 +496,79 @@ function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onB
           </Select>
         </div>
 
-        <div className="sm:col-span-2">
+        <div className="sm:col-span-2 space-y-2">
+          <Label>What to send</Label>
+          <div className="grid grid-cols-2 gap-1 rounded-md border bg-muted/30 p-1 sm:max-w-md" role="group" aria-label="What to send">
+            <Button type="button" size="sm" variant={useWabaTemplate ? "ghost" : "secondary"} onClick={() => setUseWabaTemplate(false)}>
+              Custom message
+            </Button>
+            <Button type="button" size="sm" variant={useWabaTemplate ? "secondary" : "ghost"} onClick={() => setUseWabaTemplate(true)}>
+              WhatsApp template
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {useWabaTemplate
+              ? "An approved template reaches everyone, including people who haven't messaged you in the last 24 hours."
+              : "A custom message only reaches people who messaged you in the last 24 hours. Use a WhatsApp template for everyone else."}
+          </p>
+        </div>
+
+        {useWabaTemplate ? (
+          <div className="sm:col-span-2 grid gap-4 rounded-lg border bg-muted/20 p-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label>WhatsApp template</Label>
+                <Select
+                  value={wabaTemplateId ?? ""}
+                  onValueChange={(value) => {
+                    const t = wabaTemplates.find((x) => x.id === value);
+                    setWabaTemplateId(value || null);
+                    setTemplateVars(defaultBindings(t?.components, CAMPAIGN_VARIABLES));
+                    // A template can only go out from the WhatsApp account that owns it.
+                    if (t) setWorkspaceId(t.workspace_id);
+                  }}
+                >
+                  <SelectTrigger aria-label="WhatsApp template">
+                    <SelectValue placeholder="Choose an approved template" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {wabaTemplates.map((t) => (
+                      <SelectItem key={t.id} value={t.id} disabled={t.status !== "APPROVED"}>
+                        {t.name} ({t.language}){t.status !== "APPROVED" ? ` — ${t.status.toLowerCase()}` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {wabaTemplates.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No templates yet. Sync them from WhatsApp in the Templates section first.
+                  </p>
+                ) : null}
+              </div>
+              {wabaTemplate ? (
+                <>
+                  <TemplateVariableFields
+                    components={wabaTemplate.components}
+                    values={templateVars}
+                    onChange={setTemplateVars}
+                    variables={CAMPAIGN_VARIABLES}
+                    mediaHint="Leave empty to use the media attachment below."
+                  />
+                  {missingSlots(wabaTemplate.components, templateVars).some((s) => s.kind === "text") ? (
+                    <p className="text-xs text-destructive">Fill in every placeholder before starting the campaign.</p>
+                  ) : null}
+                  <p className="text-xs text-muted-foreground">
+                    Any CSV column also works as a lead detail, e.g. <code>{"{{company_name}}"}</code>. The template&apos;s
+                    own buttons are used; the quick-reply buttons below don&apos;t apply.
+                  </p>
+                </>
+              ) : null}
+            </div>
+            {wabaTemplate ? <TemplatePreview components={wabaTemplate.components} values={templateVars} /> : null}
+          </div>
+        ) : null}
+
+        <div className={cn("sm:col-span-2", useWabaTemplate && "hidden")}>
           <Label>Message template</Label>
           <Textarea
             value={template}
@@ -496,7 +583,7 @@ function CampaignEditor({ campaignId, onBack }: { campaignId: string | null; onB
           </p>
         </div>
 
-        <div className="sm:col-span-2 rounded-lg border bg-muted/20 p-3">
+        <div className={cn("sm:col-span-2 rounded-lg border bg-muted/20 p-3", useWabaTemplate && "hidden")}>
           <div className="flex items-center justify-between">
             <Label>Message variations (spintax / A-B rotation)</Label>
             <Button

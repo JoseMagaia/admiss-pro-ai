@@ -32,6 +32,33 @@ async function isAuthed(): Promise<boolean> {
 
 const MANAGE_ROLES: AppRole[] = ["super_admin", "admin"];
 
+// Why a campaign can't be sent yet, or null when its message is ready. A
+// campaign sends either free text or an approved WhatsApp template.
+async function campaignMessageProblem(
+  db: Awaited<ReturnType<typeof scopedDb>>,
+  c: { message_template?: string | null; waba_template_id?: string | null; template_variables?: unknown },
+): Promise<string | null> {
+  if (!c.waba_template_id) {
+    return String(c.message_template ?? "").trim() ? null : "Add a message or choose a WhatsApp template before sending.";
+  }
+  const { data } = await db
+    .from("waba_templates")
+    .select("name, status, components")
+    .eq("id", c.waba_template_id)
+    .maybeSingle();
+  const tpl = data as { name: string; status: string; components: unknown } | null;
+  if (!tpl) return "The WhatsApp template chosen for this campaign no longer exists. Pick another one.";
+  if (tpl.status !== "APPROVED")
+    return `WhatsApp hasn't approved the template "${tpl.name}" yet (status: ${tpl.status}).`;
+  const { templateSlots } = await import("./waba-template-vars");
+  const values = (c.template_variables ?? {}) as Record<string, string>;
+  const empty = templateSlots(Array.isArray(tpl.components) ? tpl.components : []).filter(
+    (s) => s.key !== "header:media" && !String(values[s.key] ?? "").trim(),
+  );
+  if (empty.length > 0) return `Fill in ${empty.map((s) => s.label).join(", ")} for the template "${tpl.name}".`;
+  return null;
+}
+
 export type RecipientStats = {
   total: number;
   pending: number;
@@ -64,6 +91,10 @@ export type CampaignRow = {
   channel: string;
   workspace_id: string | null;
   message_template: string;
+  /** Approved WhatsApp template to broadcast instead of free text. */
+  waba_template_id: string | null;
+  /** Value for each template placeholder; may contain merge fields. */
+  template_variables: Record<string, string>;
   status: string;
   batch_size: number;
   delay_seconds: number;
@@ -132,6 +163,8 @@ export const listCampaigns = createServerFn({ method: "GET" }).handler(async () 
     channel: c.channel,
     workspace_id: c.workspace_id,
     message_template: c.message_template,
+    waba_template_id: c.waba_template_id ?? null,
+    template_variables: (c.template_variables ?? {}) as Record<string, string>,
     status: c.status,
     batch_size: c.batch_size,
     delay_seconds: c.delay_seconds,
@@ -227,6 +260,8 @@ const campaignInput = z.object({
   channel: z.enum(["whatsapp", "sms", "email", "other"]).default("whatsapp"),
   workspace_id: z.string().uuid().nullable().optional(),
   message_template: z.string().max(8000).default(""),
+  waba_template_id: z.string().uuid().nullable().optional(),
+  template_variables: z.record(z.string().max(60), z.string().max(2000)).default({}),
   message_variations: z.array(z.string().max(8000)).max(10).default([]),
   batch_size: z.number().int().min(1).max(100).default(25),
   delay_seconds: z.number().int().min(0).max(5).default(2),
@@ -259,6 +294,8 @@ export const createCampaign = createServerFn({ method: "POST" })
         channel: data.channel,
         workspace_id: data.workspace_id ?? null,
         message_template: data.message_template ?? "",
+        waba_template_id: data.waba_template_id ?? null,
+        template_variables: data.template_variables ?? {},
         status: "draft",
         batch_size: data.batch_size,
         delay_seconds: data.delay_seconds,
@@ -296,6 +333,7 @@ export const updateCampaign = createServerFn({ method: "POST" })
       "channel",
       "workspace_id",
       "message_template",
+      "template_variables",
       "message_variations",
       "batch_size",
       "delay_seconds",
@@ -307,6 +345,7 @@ export const updateCampaign = createServerFn({ method: "POST" })
     ] as const) {
       if (data[k] !== undefined) patch[k] = data[k];
     }
+    if (data.waba_template_id !== undefined) patch.waba_template_id = data.waba_template_id ?? null;
     if (data.media !== undefined) patch.media = data.media ?? null;
     if (data.start_at !== undefined) patch.start_at = data.start_at || null;
     if (data.end_at !== undefined) patch.end_at = data.end_at || null;
@@ -331,7 +370,7 @@ export const setCampaignStatus = createServerFn({ method: "POST" })
     const db = await scopedDb();
     const { data: camp } = await db
       .from("campaigns")
-      .select("id, status, message_template, workspace_id, start_at")
+      .select("id, status, message_template, waba_template_id, template_variables, workspace_id, start_at")
       .eq("id", data.id)
       .maybeSingle();
     const c = camp as any;
@@ -339,8 +378,8 @@ export const setCampaignStatus = createServerFn({ method: "POST" })
 
     if (data.action === "start") {
       if (!c.workspace_id) return { ok: false, error: "Choose a sending workspace before starting." };
-      if (!String(c.message_template ?? "").trim())
-        return { ok: false, error: "Add a message template before starting." };
+      const problem = await campaignMessageProblem(db, c);
+      if (problem) return { ok: false, error: problem };
       const { count } = await db
         .from("campaign_recipients")
         .select("id", { count: "exact", head: true })
@@ -630,13 +669,14 @@ export const sendCampaignNow = createServerFn({ method: "POST" })
     const db = await scopedDb();
     const { data: camp } = await db
       .from("campaigns")
-      .select("id, message_template, workspace_id")
+      .select("id, message_template, waba_template_id, template_variables, workspace_id")
       .eq("id", data.id)
       .maybeSingle();
     const c = camp as any;
     if (!c) return { ok: false, sent: 0, error: "Campaign not found." };
     if (!c.workspace_id) return { ok: false, sent: 0, error: "Choose a sending workspace first." };
-    if (!String(c.message_template ?? "").trim()) return { ok: false, sent: 0, error: "Add a message first." };
+    const problem = await campaignMessageProblem(db, c);
+    if (problem) return { ok: false, sent: 0, error: problem };
     const { processCampaigns } = await import("./admissions.server");
     const result = await processCampaigns({ campaignId: data.id, immediate: true });
     return { ok: true, sent: result.sent, error: null };

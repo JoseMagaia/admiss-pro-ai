@@ -8,6 +8,14 @@ import {
   type QualificationDecision,
 } from "./ai-engine.server";
 import { addDays, computeSlots, dateKeyInZone, isSlotAvailable } from "./calendar-slots";
+import {
+  buildSendComponents,
+  missingSlots,
+  renderTemplateText,
+  resolveSlotValues,
+  type SlotValues,
+  type TplComponent,
+} from "./waba-template-vars";
 
 
 type AdminClient = Awaited<
@@ -1023,6 +1031,199 @@ export async function sendWhatsAppCloudTemplate(
   });
 }
 
+/** Send an approved template in its own language with every placeholder filled. */
+export async function sendWhatsAppCloudTemplateMessage(
+  workspace: WorkspaceRow,
+  phone: string,
+  template: { name: string; language: string; components: TplComponent[] },
+  values: SlotValues,
+): Promise<SendResult> {
+  const to = toWhatsAppCloudNumber(phone);
+  if (!to) return { ok: false, error: "The contact's phone number is invalid." };
+  return postWhatsAppCloud(workspace, {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to,
+    type: "template",
+    template: {
+      name: template.name,
+      language: { code: template.language || "en_US" },
+      components: buildSendComponents(template.components, values),
+    },
+  });
+}
+
+const canSendFromCloud = (w: WorkspaceRow | null | undefined): w is WorkspaceRow =>
+  Boolean(
+    w &&
+      w.provider_type === "whatsapp_cloud" &&
+      String(w.wa_phone_number_id ?? "").trim() &&
+      String(w.wa_access_token ?? "").trim(),
+  );
+
+/**
+ * Choose the WhatsApp number a template goes out from. A template belongs to
+ * one WhatsApp Business account, so the preferred inbox is used only when it
+ * shares that account; otherwise the template's own inbox sends it.
+ */
+export async function pickTemplateSender(
+  templateWorkspaceId: string,
+  preferredWorkspaceId?: string | null,
+): Promise<WorkspaceRow | null> {
+  const db = await rawAdmin();
+  const { data } = await db.from("chatwoot_workspaces").select("*").eq("enabled", true);
+  const rows = (data as WorkspaceRow[]) ?? [];
+  const own = rows.find((w) => w.id === templateWorkspaceId) ?? null;
+  const preferred = preferredWorkspaceId ? (rows.find((w) => w.id === preferredWorkspaceId) ?? null) : null;
+  const account = (w: WorkspaceRow | null) => String(w?.wa_business_account_id ?? "").trim();
+  if (
+    canSendFromCloud(preferred) &&
+    own &&
+    (preferred.id === own.id || (account(preferred) !== "" && account(preferred) === account(own)))
+  ) {
+    return preferred;
+  }
+  return canSendFromCloud(own) ? own : null;
+}
+
+/**
+ * Send an official WhatsApp template to a lead and log it on their timeline.
+ * Shared by chat, workflows and campaigns so all three behave the same.
+ */
+export async function sendLeadTemplate(params: {
+  phone: string;
+  templateId: string;
+  /** Value per placeholder; may contain variables such as {{lead_name}}. */
+  bindings: Record<string, string>;
+  /** Extra variables (e.g. campaign merge fields). Non-empty values win over the lead's. */
+  ctx?: Record<string, unknown>;
+  /** Inbox to send from when it can use this template. */
+  preferredWorkspaceId?: string | null;
+  /** Used only when neither the conversation nor the lead has an inbox. */
+  fallbackWorkspaceId?: string | null;
+  sender: "human" | "workflow" | "campaign";
+  campaignId?: string | null;
+  name?: string | null;
+}): Promise<SendResult & { rendered?: string }> {
+  const db = await admin();
+  const { phone } = params;
+
+  const { data: tplRow } = await db
+    .from("waba_templates")
+    .select("id, workspace_id, name, language, status, components")
+    .eq("id", params.templateId)
+    .maybeSingle();
+  const tpl = tplRow as {
+    id: string;
+    workspace_id: string;
+    name: string;
+    language: string;
+    status: string;
+    components: TplComponent[] | null;
+  } | null;
+  if (!tpl) return { ok: false, error: "This WhatsApp template no longer exists. Pick another one." };
+  const components = Array.isArray(tpl.components) ? tpl.components : [];
+
+  let { data: lead } = await db
+    .from("leads")
+    .select("id, chatwoot_conversation_id, workspace_id, lead_name, course_interest, country_interest")
+    .eq("phone_number", phone)
+    .maybeSingle();
+  if (!lead) {
+    lead = (await getOrCreateLead(
+      phone,
+      null,
+      null,
+      params.preferredWorkspaceId ?? params.fallbackWorkspaceId ?? null,
+    )) as unknown as typeof lead;
+  }
+  const { data: conv } = await db
+    .from("conversations")
+    .select("id, workspace_id")
+    .eq("phone_number", phone)
+    .maybeSingle();
+  const leadRow = (lead as Record<string, unknown> | null) ?? {};
+  const convRow = (conv as Record<string, unknown> | null) ?? null;
+
+  const workspace = await pickTemplateSender(
+    tpl.workspace_id,
+    params.preferredWorkspaceId ??
+      (convRow?.workspace_id as string | null) ??
+      (leadRow.workspace_id as string | null) ??
+      params.fallbackWorkspaceId ??
+      null,
+  );
+
+  const { data: customVars } = await db.from("ai_variables").select("variable_name, variable_value");
+  const ctx: Record<string, unknown> = {};
+  for (const v of (customVars as Array<{ variable_name: string; variable_value: string }> | null) ?? []) {
+    ctx[v.variable_name] = v.variable_value;
+  }
+  const leadName = String(leadRow.lead_name ?? "").trim();
+  ctx.lead_name = leadName;
+  ctx.name = leadName;
+  ctx.full_name = leadName;
+  ctx.first_name = leadName.split(/\s+/)[0] ?? "";
+  ctx.course_interest = leadRow.course_interest ?? "";
+  ctx.country_interest = leadRow.country_interest ?? "";
+  ctx.phone_number = phone;
+  ctx.phone = phone;
+  for (const [key, value] of Object.entries(params.ctx ?? {})) {
+    if (value !== null && value !== undefined && String(value).trim() !== "") ctx[key] = value;
+  }
+
+  const values = resolveSlotValues(params.bindings, ctx);
+  const rendered = renderTemplateText(components, values);
+  const missing = missingSlots(components, values);
+
+  let sent: SendResult;
+  if (tpl.status !== "APPROVED") {
+    sent = { ok: false, error: `WhatsApp hasn't approved the template "${tpl.name}" yet (status: ${tpl.status}).` };
+  } else if (!workspace) {
+    sent = {
+      ok: false,
+      error: `The WhatsApp inbox that owns the template "${tpl.name}" is missing its phone number ID or access token.`,
+    };
+  } else if (missing.length > 0) {
+    sent = { ok: false, error: `No value for ${missing.map((m) => m.label).join(", ")}.` };
+  } else {
+    sent = await sendWhatsAppCloudTemplateMessage(
+      workspace,
+      phone,
+      { name: tpl.name, language: tpl.language, components },
+      values,
+    );
+  }
+
+  if (!convRow) {
+    await db.from("conversations").insert({
+      phone_number: phone,
+      lead_id: (leadRow.id as string | null) ?? null,
+      workspace_id: workspace?.id ?? null,
+      status: "open",
+      human_takeover: false,
+    } as never);
+  } else if (workspace?.id && !convRow.workspace_id) {
+    await db.from("conversations").update({ workspace_id: workspace.id } as never).eq("phone_number", phone);
+  }
+
+  // Log it so the conversation shows what the lead received. The message id
+  // lets delivery and read receipts update this row (and the campaign report).
+  await db.from("whatsapp_messages").insert({
+    phone_number: phone,
+    message_content: rendered || `[Template: ${tpl.name}]`,
+    sender: params.sender,
+    message_type: "text",
+    processed: true,
+    wamid: sent.wamid ?? null,
+    delivery_status: sent.ok ? "sent" : "failed",
+    delivery_error: sent.ok ? null : (sent.error ?? null),
+    ...(params.campaignId ? { campaign_id: params.campaignId } : {}),
+  } as never);
+
+  return { ...sent, rendered };
+}
+
 // Send a plain text message via the official WhatsApp Business Cloud API.
 // When Meta refuses because the 24-hour service window is closed, retry with
 // the workspace's configured fallback template so the contact still gets it.
@@ -2035,6 +2236,10 @@ export interface WorkflowStep {
   media?: OutboundAttachment | null;
   /** Optional quick-reply buttons. Each may link to a follow-up workflow. */
   buttons?: Array<{ id?: string; title: string; next_workflow_id?: string | null }>;
+  /** Official WhatsApp template to send instead of free text. */
+  templateId?: string | null;
+  /** Value for each template placeholder; may contain {{lead_name}}-style variables. */
+  templateVars?: Record<string, string>;
   /** Graph node id this step came from (used by the branching walker). */
   nodeId?: string;
   /** Condition step config. */
@@ -2062,6 +2267,8 @@ interface GraphNode {
     offsetUnit?: string;
     media?: OutboundAttachment | null;
     buttons?: Array<{ id?: string; title: string; next_workflow_id?: string | null }>;
+    templateId?: string | null;
+    templateVars?: Record<string, string>;
     conditionField?: string;
     conditionOperator?: string;
     conditionValue?: string;
@@ -2189,6 +2396,8 @@ function nodeToStep(n: GraphNode): WorkflowStep {
     targetWorkflowId: null,
     media: (n.data?.media as OutboundAttachment | null) ?? null,
     buttons: Array.isArray(n.data?.buttons) ? n.data!.buttons : [],
+    templateId: n.data?.templateId ? String(n.data.templateId) : null,
+    templateVars: (n.data?.templateVars as Record<string, string> | undefined) ?? {},
     ...common,
   };
 }
@@ -2198,7 +2407,7 @@ function nodeToStep(n: GraphNode): WorkflowStep {
 function isExecutableStep(s: WorkflowStep): boolean {
   if (s.kind === "call_workflow") return Boolean(s.targetWorkflowId);
   if (s.kind === "condition" || s.kind === "action") return true;
-  return s.content.length > 0 || Boolean(s.media?.url) || (s.buttons?.length ?? 0) > 0;
+  return Boolean(s.templateId) || s.content.length > 0 || Boolean(s.media?.url) || (s.buttons?.length ?? 0) > 0;
 }
 
 function isStepNode(n: GraphNode): boolean {
@@ -2529,6 +2738,17 @@ async function executeWorkflowStep(
     if (step.targetWorkflowId) {
       await enrollLeadInWorkflowById({ workflowId: step.targetWorkflowId, phone, leadId, workspaceId });
     }
+    return {};
+  }
+  if (step.templateId) {
+    // Official template step: delivers even outside the 24-hour window.
+    await sendLeadTemplate({
+      phone,
+      templateId: step.templateId,
+      bindings: step.templateVars ?? {},
+      fallbackWorkspaceId: workspaceId,
+      sender: "workflow",
+    });
     return {};
   }
   const hasMedia = Boolean(step.media?.url);
@@ -3418,6 +3638,9 @@ export async function processCampaigns(
     const delaySeconds = immediate ? 0 : Math.min(Math.max(0, Number(c.delay_seconds) || 0), 5);
     const workspaceId = (c.workspace_id as string | null) ?? null;
     const template = String(c.message_template ?? "");
+    // An approved WhatsApp template, when chosen, replaces the free-form text.
+    const wabaTemplateId = (c.waba_template_id as string | null) ?? null;
+    const wabaTemplateVars = ((c.template_variables as Record<string, string> | null) ?? {}) as Record<string, string>;
     // Rotate evenly between the main template and any variations to reduce spam flags.
     const variations = ((c.message_variations as string[] | null) ?? []).filter((v) => String(v ?? "").trim());
     const templatePool = [template, ...variations].filter((t) => String(t ?? "").trim());
@@ -3463,13 +3686,33 @@ export async function processCampaigns(
       if (Date.now() - startBudget > TIME_BUDGET_MS) break;
       const rid = String(r.id);
       const phone = String(r.phone_number);
-      const chosenTemplate = pool[(totalSent + bi) % pool.length];
+      const chosenTemplate = pool[(totalSent + bi) % pool.length] ?? template;
       const message = renderCampaignTemplate(chosenTemplate, {
         name: (r.name as string | null) ?? null,
         phone_number: phone,
         merge_data: (r.merge_data as Record<string, unknown> | null) ?? null,
       });
-      const result = await runInSpace(spaceId, () =>
+      const recipientName = String((r.name as string | null) ?? "").trim();
+      const result = wabaTemplateId
+        ? await runInSpace(spaceId, () =>
+            sendLeadTemplate({
+              phone,
+              templateId: wabaTemplateId,
+              bindings: media?.url ? { "header:media": media.url, ...wabaTemplateVars } : wabaTemplateVars,
+              ctx: {
+                name: recipientName,
+                full_name: recipientName,
+                first_name: recipientName.split(/\s+/)[0] ?? "",
+                lead_name: recipientName,
+                ...((r.merge_data as Record<string, unknown> | null) ?? {}),
+              },
+              preferredWorkspaceId: workspaceId,
+              sender: "campaign",
+              campaignId: id,
+              name: recipientName || null,
+            }),
+          )
+        : await runInSpace(spaceId, () =>
         deliverCampaignMessage({
           phone,
           message,
