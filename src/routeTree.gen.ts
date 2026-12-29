@@ -20,6 +20,7 @@ import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } fr
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
+import { Route as ApiPublicCalcomWebhookRouteImport } from './routes/api/public/calcom-webhook'
 import { Route as ApiPublicChatwootWebhookRouteImport } from './routes/api/public/chatwoot-webhook'
 import { Route as ApiPublicEvolutionWebhookRouteImport } from './routes/api/public/evolution-webhook'
 import { Route as ApiPublicProcessCampaignsRouteImport } from './routes/api/public/process-campaigns'
@@ -85,6 +86,11 @@ const Char91DotmcpChar93InvokeToolToolRoute =
     path: '/.mcp/invoke-tool/$tool',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCalcomWebhookRoute = ApiPublicCalcomWebhookRouteImport.update({
+  id: '/api/public/calcom-webhook',
+  path: '/api/public/calcom-webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicChatwootWebhookRoute =
   ApiPublicChatwootWebhookRouteImport.update({
     id: '/api/public/chatwoot-webhook',
@@ -138,6 +144,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/calcom-webhook': typeof ApiPublicCalcomWebhookRoute
   '/api/public/chatwoot-webhook': typeof ApiPublicChatwootWebhookRoute
   '/api/public/evolution-webhook': typeof ApiPublicEvolutionWebhookRoute
   '/api/public/process-campaigns': typeof ApiPublicProcessCampaignsRoute
@@ -157,6 +164,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/calcom-webhook': typeof ApiPublicCalcomWebhookRoute
   '/api/public/chatwoot-webhook': typeof ApiPublicChatwootWebhookRoute
   '/api/public/evolution-webhook': typeof ApiPublicEvolutionWebhookRoute
   '/api/public/process-campaigns': typeof ApiPublicProcessCampaignsRoute
@@ -178,6 +186,7 @@ export interface FileRoutesById {
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/calcom-webhook': typeof ApiPublicCalcomWebhookRoute
   '/api/public/chatwoot-webhook': typeof ApiPublicChatwootWebhookRoute
   '/api/public/evolution-webhook': typeof ApiPublicEvolutionWebhookRoute
   '/api/public/process-campaigns': typeof ApiPublicProcessCampaignsRoute
@@ -199,6 +208,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/calcom-webhook'
     | '/api/public/chatwoot-webhook'
     | '/api/public/evolution-webhook'
     | '/api/public/process-campaigns'
@@ -218,6 +228,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/calcom-webhook'
     | '/api/public/chatwoot-webhook'
     | '/api/public/evolution-webhook'
     | '/api/public/process-campaigns'
@@ -238,6 +249,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/calcom-webhook'
     | '/api/public/chatwoot-webhook'
     | '/api/public/evolution-webhook'
     | '/api/public/process-campaigns'
@@ -258,6 +270,7 @@ export interface RootRouteChildren {
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
+  ApiPublicCalcomWebhookRoute: typeof ApiPublicCalcomWebhookRoute
   ApiPublicChatwootWebhookRoute: typeof ApiPublicChatwootWebhookRoute
   ApiPublicEvolutionWebhookRoute: typeof ApiPublicEvolutionWebhookRoute
   ApiPublicProcessCampaignsRoute: typeof ApiPublicProcessCampaignsRoute
@@ -346,6 +359,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/calcom-webhook': {
+      id: '/api/public/calcom-webhook'
+      path: '/api/public/calcom-webhook'
+      fullPath: '/api/public/calcom-webhook'
+      preLoaderRoute: typeof ApiPublicCalcomWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/chatwoot-webhook': {
       id: '/api/public/chatwoot-webhook'
       path: '/api/public/chatwoot-webhook'
@@ -421,6 +441,7 @@ const rootRouteChildren: RootRouteChildren = {
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
+  ApiPublicCalcomWebhookRoute: ApiPublicCalcomWebhookRoute,
   ApiPublicChatwootWebhookRoute: ApiPublicChatwootWebhookRoute,
   ApiPublicEvolutionWebhookRoute: ApiPublicEvolutionWebhookRoute,
   ApiPublicProcessCampaignsRoute: ApiPublicProcessCampaignsRoute,

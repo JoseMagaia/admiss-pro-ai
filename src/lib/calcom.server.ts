@@ -10,6 +10,9 @@ export interface CalcomConfig {
   eventTypeId: number;
   timezone: string;
   notifyQueueId: string | null;
+  /** Public self-booking page the team and the assistant can share. */
+  bookingUrl?: string | null;
+  webhookSecret?: string | null;
 }
 
 export interface CalcomSlot {
@@ -28,7 +31,7 @@ export async function loadCalcomConfig(db: any): Promise<CalcomConfig | null> {
   try {
     const { data } = await db
       .from("education_settings")
-      .select("calcom_enabled, calcom_api_key, calcom_event_type_id, calcom_timezone, calcom_notify_queue_id")
+      .select("calcom_enabled, calcom_api_key, calcom_event_type_id, calcom_timezone, calcom_notify_queue_id, calcom_booking_url, calcom_webhook_secret")
       .limit(1)
       .maybeSingle();
     if (!data) return null;
@@ -40,6 +43,8 @@ export async function loadCalcomConfig(db: any): Promise<CalcomConfig | null> {
       eventTypeId,
       timezone: data.calcom_timezone || "UTC",
       notifyQueueId: data.calcom_notify_queue_id ?? null,
+      bookingUrl: data.calcom_booking_url ?? null,
+      webhookSecret: data.calcom_webhook_secret ?? null,
     };
   } catch {
     return null;
@@ -221,5 +226,205 @@ export async function checkCalcomConnection(
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }
+}
+
+/* ------------------------- Two-way sync ------------------------- */
+
+export interface NormalizedBooking {
+  uid: string;
+  start: string | null;
+  durationMinutes: number;
+  /** App status: pending | confirmed | cancelled. */
+  status: "pending" | "confirmed" | "cancelled";
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  meetingUrl: string | null;
+  title: string | null;
+  /** Booking this one replaced (reschedule). */
+  rescheduledFromUid: string | null;
+  /** True when the app's assistant created it (it stores its own row). */
+  createdByAssistant: boolean;
+}
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+function mapStatus(raw: unknown, cancelledEvent = false): NormalizedBooking["status"] {
+  const s = String(raw ?? "").toLowerCase();
+  if (cancelledEvent || s === "cancelled" || s === "canceled" || s === "rejected") return "cancelled";
+  if (s === "pending" || s === "unconfirmed" || s === "awaiting_host") return "pending";
+  return "confirmed";
+}
+
+/**
+ * One shape for a Cal.com booking, whether it came from the bookings API or from a webhook payload.
+ * Returns null when there is no booking uid.
+ */
+export function normalizeCalcomBooking(raw: any, opts: { cancelled?: boolean } = {}): NormalizedBooking | null {
+  if (!raw || typeof raw !== "object") return null;
+  const uid = str(raw.uid) ?? str(raw.bookingUid);
+  if (!uid) return null;
+  const start = str(raw.start) ?? str(raw.startTime);
+  const end = str(raw.end) ?? str(raw.endTime);
+  const attendee = Array.isArray(raw.attendees) ? raw.attendees[0] ?? {} : {};
+  const responses = raw.bookingFieldsResponses ?? raw.responses ?? {};
+  const resp = (k: string): string | null => {
+    const v = responses?.[k];
+    return str(typeof v === "object" && v !== null ? v.value : v);
+  };
+  const startMs = start ? Date.parse(start) : NaN;
+  const endMs = end ? Date.parse(end) : NaN;
+  const duration = Number(raw.duration ?? raw.length);
+  const meta = raw.metadata ?? {};
+  const location = str(raw.location);
+  return {
+    uid,
+    start: Number.isNaN(startMs) ? null : new Date(startMs).toISOString(),
+    durationMinutes:
+      Number.isFinite(duration) && duration > 0
+        ? Math.round(duration)
+        : !Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs
+          ? Math.round((endMs - startMs) / 60000)
+          : 30,
+    status: mapStatus(raw.status, opts.cancelled),
+    name: str(attendee.name) ?? resp("name"),
+    email: (() => {
+      const e = str(attendee.email) ?? resp("email");
+      return e && !e.endsWith("@no-reply.invalid") ? e : null;
+    })(),
+    phone: str(attendee.phoneNumber) ?? resp("attendeePhoneNumber") ?? resp("phone") ?? str(meta.phone),
+    meetingUrl:
+      str(raw.meetingUrl) ?? str(meta.videoCallUrl) ?? str(raw.videoCallData?.url) ?? (location && /^https?:\/\//i.test(location) ? location : null),
+    title: str(raw.title),
+    rescheduledFromUid: str(raw.rescheduledFromUid) ?? str(raw.rescheduleUid) ?? str(raw.fromReschedule),
+    createdByAssistant: meta.source === "ai-agent",
+  };
+}
+
+/** Every booking on the account for the given statuses (cursor-paged). */
+export async function listCalcomBookings(
+  cfg: CalcomConfig,
+  statuses: string[] = ["upcoming", "unconfirmed", "past", "cancelled"],
+): Promise<{ bookings: NormalizedBooking[]; error: string | null }> {
+  const out = new Map<string, NormalizedBooking>();
+  for (const status of statuses) {
+    let cursor: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      const url = new URL(`${CAL_BASE}/bookings`);
+      url.searchParams.set("status", status);
+      url.searchParams.set("limit", "100");
+      if (cursor) url.searchParams.set("cursor", cursor);
+      const res = await fetch(url.toString(), { headers: headers(cfg.apiKey, "2026-05-01") });
+      const text = await res.text();
+      if (!res.ok) {
+        console.error(`Cal.com bookings list failed [${res.status}]: ${text}`);
+        return { bookings: [...out.values()], error: `Cal.com answered ${res.status}: ${text.slice(0, 200)}` };
+      }
+      let body: any;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return { bookings: [...out.values()], error: "Cal.com returned an unreadable response." };
+      }
+      const items: any[] = Array.isArray(body?.data) ? body.data : Array.isArray(body?.data?.bookings) ? body.data.bookings : [];
+      for (const item of items) {
+        const n = normalizeCalcomBooking(item, { cancelled: status === "cancelled" });
+        if (n) out.set(n.uid, n);
+      }
+      const next = body?.pagination?.nextCursor;
+      if (!body?.pagination?.hasMore || !next || items.length === 0) break;
+      cursor = String(next);
+    }
+  }
+  return { bookings: [...out.values()], error: null };
+}
+
+/** Move a Cal.com booking to a new start time. */
+export async function rescheduleCalcomBooking(cfg: CalcomConfig, uid: string, startIso: string): Promise<{ ok: boolean; uid: string | null; error?: string }> {
+  const res = await fetch(`${CAL_BASE}/bookings/${encodeURIComponent(uid)}/reschedule`, {
+    method: "POST",
+    headers: headers(cfg.apiKey, "2026-02-25"),
+    body: JSON.stringify({ start: new Date(startIso).toISOString() }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    console.error(`Cal.com reschedule failed [${res.status}]: ${text}`);
+    return { ok: false, uid: null, error: `Cal.com answered ${res.status}: ${text.slice(0, 200)}` };
+  }
+  try {
+    return { ok: true, uid: str(JSON.parse(text)?.data?.uid) };
+  } catch {
+    return { ok: true, uid: null };
+  }
+}
+
+/** Cal.com signs each webhook with HMAC-SHA256 of the raw body (hex, header X-Cal-Signature-256). */
+export async function verifyCalcomSignature(secret: string, rawBody: string, signature: string | null): Promise<boolean> {
+  if (!secret || !signature) return false;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(rawBody)));
+  const expected = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+  const given = signature.trim().toLowerCase().replace(/^sha256=/, "");
+  if (given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * Store a Cal.com booking in the Space's bookings (matched by its Cal.com uid, so syncing twice never duplicates).
+ * `db` must be the Space-scoped client. Returns what happened.
+ */
+export async function upsertCalcomAppointment(db: any, n: NormalizedBooking): Promise<"created" | "updated" | "skipped"> {
+  const find = async (uid: string) =>
+    (await db.from("appointments").select("id, status, source").eq("external_booking_uid", uid).limit(1).maybeSingle()).data as
+      | { id: string; status: string; source: string | null }
+      | null;
+  let row = await find(n.uid);
+  if (!row && n.rescheduledFromUid) row = await find(n.rescheduledFromUid);
+  if (!row && n.createdByAssistant) {
+    // The assistant writes its own booking row; attach the Cal.com uid to it instead of adding a second row.
+    if (!n.phone) return "skipped";
+    const { data } = await db
+      .from("appointments").select("id, status, source").eq("phone_number", n.phone).eq("appointment_type", "booking")
+      .is("external_booking_uid", null).limit(1).maybeSingle();
+    row = (data as { id: string; status: string; source: string | null } | null) ?? null;
+    if (!row) return "skipped";
+  }
+  if (row) {
+    // Never reopen a booking the team already completed or cleared; a cancellation always applies.
+    const keep = ["completed", "archived"].includes(row.status) && n.status !== "cancelled";
+    const update: Record<string, unknown> = {
+      external_provider: "calcom",
+      external_booking_uid: n.uid,
+      duration_minutes: n.durationMinutes,
+    };
+    if (n.start) update["appointment_date"] = n.start;
+    if (!keep) update["status"] = n.status;
+    if (n.meetingUrl) update["meeting_url"] = n.meetingUrl;
+    if (n.email) update["attendee_email"] = n.email;
+    await db.from("appointments").update(update).eq("id", row.id);
+    return "updated";
+  }
+  const { error } = await db.from("appointments").insert({
+    phone_number: n.phone,
+    lead_name: n.name,
+    appointment_date: n.start,
+    appointment_type: "booking",
+    status: n.status,
+    duration_minutes: n.durationMinutes,
+    notes: n.title ? `Booked on Cal.com — ${n.title}` : "Booked on Cal.com",
+    external_provider: "calcom",
+    external_booking_uid: n.uid,
+    meeting_url: n.meetingUrl,
+    attendee_email: n.email,
+    source: "calcom",
+  });
+  if (error) {
+    console.error("Cal.com booking could not be stored:", error.message);
+    return "skipped";
+  }
+  return "created";
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

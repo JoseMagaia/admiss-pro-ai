@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Calendar, List, CalendarDays, Workflow, Zap, ArrowUpDown, CalendarCog, CalendarClock } from "lucide-react";
+import { List, CalendarDays, Workflow, Zap, ArrowUpDown, CalendarCog, CalendarClock, RefreshCw, Link2, Video, PanelRightOpen, ClipboardCheck } from "lucide-react";
+import { BookingsCalendar, SourceBadge, bookingSource, SOURCE_LABELS, type CalendarBooking } from "./bookings/BookingsCalendar";
+import { syncCalcomBookings, getCalcomBookingLink } from "@/lib/calcom.functions";
+import { useRecordActions } from "./space/actions";
+import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { StatusBadge } from "./StageBadge";
 import { CalendarManager } from "./bookings/CalendarManager";
@@ -40,6 +44,12 @@ interface Appointment {
   status: string;
   notes: string | null;
   created_at?: string | null;
+  duration_minutes?: number | null;
+  meeting_url?: string | null;
+  attendee_email?: string | null;
+  lead_id?: string | null;
+  source?: string | null;
+  external_provider?: string | null;
 }
 
 const TIME_FILTERS = [
@@ -84,7 +94,29 @@ export function BookingsTab() {
   const [statusFilter, setStatusFilter] = usePersistentState<string>("bookings.status", "all");
   const [timeFilter, setTimeFilter] = usePersistentState<string>("bookings.time", "all");
   const [sort, setSort] = usePersistentState<string>("bookings.sort", "date_desc");
+  const [sourceFilter, setSourceFilter] = usePersistentState<string>("bookings.source", "all");
   const { openConversation, globalQuery = "" } = useDashboardNav();
+  const recordActions = useRecordActions();
+  const { profile } = useAuth();
+  const canSync = profile.role === "super_admin" || profile.role === "admin";
+  const syncFn = useServerFn(syncCalcomBookings);
+  const linkFn = useServerFn(getCalcomBookingLink);
+  const { data: calLink } = useQuery({ queryKey: ["calcom-booking-link"], queryFn: () => linkFn(), staleTime: 300_000 });
+  const sync = useMutation({
+    mutationFn: () => syncFn(),
+    onSuccess: (r) => {
+      if (r.error && !r.ok) return toast.error(r.error);
+      toast.success(`Cal.com synced: ${r.created} new, ${r.updated} refreshed`);
+      qc.invalidateQueries({ queryKey: ["appointments"] });
+    },
+    onError: () => toast.error("Could not reach Cal.com"),
+  });
+  const openRecordFor = (a: { lead_id?: string | null; phone_number: string | null }) =>
+    a.lead_id ? recordActions.openRecord(a.lead_id) : a.phone_number ? recordActions.openRecordByPhone(a.phone_number) : undefined;
+  const outcomeFor = (a: Appointment) =>
+    a.lead_id
+      ? recordActions.recordOutcome({ leadId: a.lead_id, name: a.lead_name ?? a.phone_number, appointmentId: a.id, appointmentDate: a.appointment_date })
+      : undefined;
   const historiesFn = useServerFn(listLeadHistories);
   const phones = useMemo(
     () => Array.from(new Set(((data?.appointments ?? []) as Appointment[]).map((a) => a.phone_number).filter(Boolean) as string[])),
@@ -116,9 +148,12 @@ export function BookingsTab() {
   const update = useMutation({
     mutationFn: (vars: { id: string; status: (typeof APPOINTMENT_STATUSES)[number]; appointment_date?: string | null }) =>
       updateFn({ data: vars }),
-    onSuccess: () => {
+    onSuccess: (r) => {
+      const res = r as { ok: boolean; error?: string | null; warning?: string | null };
       qc.invalidateQueries({ queryKey: ["appointments"] });
-      toast.success("Booking updated");
+      if (!res.ok) return toast.error(res.error ?? "Update failed");
+      if (res.warning) toast.warning(res.warning);
+      else toast.success("Booking updated");
     },
     onError: () => toast.error("Update failed"),
   });
@@ -143,6 +178,7 @@ export function BookingsTab() {
     const filtered = allAppointments.filter((a) => {
       if (!matchesQuery(globalQuery, a.lead_name, a.phone_number)) return false;
       if (statusFilter !== "all" && a.status !== statusFilter) return false;
+      if (sourceFilter !== "all" && bookingSource(a) !== sourceFilter) return false;
       if (!withinRange(a.appointment_date ?? a.created_at ?? null, timeFilter)) return false;
       return true;
     });
@@ -155,17 +191,7 @@ export function BookingsTab() {
       return sort === "date_asc" ? at - bt : bt - at;
     });
     return sorted;
-  }, [allAppointments, statusFilter, timeFilter, sort, globalQuery]);
-
-  const grouped = useMemo(() => {
-    const map = new Map<string, Appointment[]>();
-    for (const a of appointments) {
-      const key = a.appointment_date ? new Date(a.appointment_date).toLocaleDateString() : "Unscheduled";
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(a);
-    }
-    return Array.from(map.entries());
-  }, [appointments]);
+  }, [allAppointments, statusFilter, sourceFilter, timeFilter, sort, globalQuery]);
 
   return (
     <div className="space-y-4">
@@ -200,7 +226,38 @@ export function BookingsTab() {
         </Button>
 
         <div className={cn("ml-auto flex flex-wrap items-center gap-2", view !== "list" && view !== "calendar" && "hidden")}>
+          {calLink?.url && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1 px-2 text-xs"
+              onClick={() => {
+                void navigator.clipboard?.writeText(calLink.url as string);
+                toast.success("Booking link copied");
+              }}
+            >
+              <Link2 className="h-3.5 w-3.5" /> Copy booking link
+            </Button>
+          )}
+          {canSync && calLink?.enabled && (
+            <Button size="sm" variant="outline" className="h-8 gap-1 px-2 text-xs" onClick={() => sync.mutate()} disabled={sync.isPending}>
+              <RefreshCw className={cn("h-3.5 w-3.5", sync.isPending && "animate-spin")} /> Sync Cal.com
+            </Button>
+          )}
           <BulkStageMover />
+          <Select value={sourceFilter} onValueChange={setSourceFilter}>
+            <SelectTrigger className="h-8 w-[125px] text-xs" aria-label="Booking source">
+              <SelectValue placeholder="Source" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All sources</SelectItem>
+              {(Object.keys(SOURCE_LABELS) as Array<keyof typeof SOURCE_LABELS>).map((k) => (
+                <SelectItem key={k} value={k}>
+                  {SOURCE_LABELS[k]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="h-8 w-[130px] text-xs">
               <SelectValue placeholder="Status" />
@@ -277,7 +334,35 @@ export function BookingsTab() {
                   }}
                   className="cursor-pointer border-b last:border-0 hover:bg-muted/30"
                 >
-                  <td className="px-4 py-3 font-medium">{a.lead_name ?? "—"}</td>
+                  <td className="px-4 py-3 font-medium">
+                    <div className="flex items-center gap-1.5">
+                      <span>{a.lead_name ?? "—"}</span>
+                      {(a.lead_id || a.phone_number) && (
+                        <button
+                          type="button"
+                          onClick={() => openRecordFor(a)}
+                          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-primary"
+                          aria-label="Open record"
+                          title="Open record"
+                        >
+                          <PanelRightOpen className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <SourceBadge booking={a} />
+                      {a.meeting_url && (
+                        <a
+                          href={a.meeting_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                        >
+                          <Video className="h-3 w-3" /> Join
+                        </a>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {a.phone_number ? (
                       <button
@@ -330,6 +415,15 @@ export function BookingsTab() {
                           {s}
                         </button>
                       ))}
+                      {a.lead_id && a.status !== "cancelled" && (
+                        <button
+                          type="button"
+                          onClick={() => outcomeFor(a)}
+                          className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+                        >
+                          <ClipboardCheck className="h-3 w-3" /> Outcome
+                        </button>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-3">
@@ -406,30 +500,13 @@ export function BookingsTab() {
           </table>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {grouped.map(([date, items]) => (
-            <div key={date} className="rounded-2xl border bg-card p-4 shadow-card">
-              <div className="mb-3 flex items-center gap-2 border-b pb-2">
-                <Calendar className="h-4 w-4 text-primary" />
-                <span className="font-semibold">{date}</span>
-              </div>
-              <div className="space-y-2">
-                {items.map((a) => (
-                  <div key={a.id} className="rounded-lg bg-muted/40 p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">{a.lead_name ?? a.phone_number ?? "Lead"}</span>
-                      <StatusBadge status={a.status} />
-                    </div>
-                    <p className="mt-1 text-xs capitalize text-muted-foreground">{a.appointment_type}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-          {grouped.length === 0 && (
-            <p className="col-span-full py-12 text-center text-muted-foreground">No bookings found.</p>
-          )}
-        </div>
+        <BookingsCalendar
+          bookings={appointments as CalendarBooking[]}
+          onOpenChat={openConversation}
+          onOpenRecord={openRecordFor}
+          onRecordOutcome={(b) => outcomeFor(b as Appointment)}
+          onSetStatus={(id, status) => update.mutate({ id, status })}
+        />
       )}
     </div>
   );

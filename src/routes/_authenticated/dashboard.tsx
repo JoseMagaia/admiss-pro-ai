@@ -45,8 +45,8 @@ import { useBranding } from "@/lib/useBranding";
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
-      { title: "Admissions Dashboard — Linkmoore Education" },
-      { name: "description", content: "Manage leads, conversations, bookings and AI behavior." },
+      { title: "Dashboard — FLIQ" },
+      { name: "description", content: "Work queues, records, conversations, bookings and reporting for your team." },
       { name: "robots", content: "noindex" },
     ],
   }),

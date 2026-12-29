@@ -244,6 +244,7 @@ export type Database = {
         Row: {
           appointment_date: string | null
           appointment_type: string
+          attendee_email: string | null
           calendar_id: string | null
           created_at: string
           duration_minutes: number
@@ -255,6 +256,7 @@ export type Database = {
           meeting_url: string | null
           notes: string | null
           phone_number: string | null
+          source: string | null
           space_id: string | null
           status: string
           updated_at: string
@@ -263,6 +265,7 @@ export type Database = {
         Insert: {
           appointment_date?: string | null
           appointment_type?: string
+          attendee_email?: string | null
           calendar_id?: string | null
           created_at?: string
           duration_minutes?: number
@@ -274,6 +277,7 @@ export type Database = {
           meeting_url?: string | null
           notes?: string | null
           phone_number?: string | null
+          source?: string | null
           space_id?: string | null
           status?: string
           updated_at?: string
@@ -281,6 +285,7 @@ export type Database = {
         Update: {
           appointment_date?: string | null
           appointment_type?: string
+          attendee_email?: string | null
           calendar_id?: string | null
           created_at?: string
           duration_minutes?: number
@@ -292,6 +297,7 @@ export type Database = {
           meeting_url?: string | null
           notes?: string | null
           phone_number?: string | null
+          source?: string | null
           space_id?: string | null
           status?: string
           updated_at?: string
@@ -1109,10 +1115,12 @@ export type Database = {
           brand_name: string | null
           brand_tagline: string | null
           calcom_api_key: string | null
+          calcom_booking_url: string | null
           calcom_enabled: boolean
           calcom_event_type_id: string | null
           calcom_notify_queue_id: string | null
           calcom_timezone: string | null
+          calcom_webhook_secret: string | null
           chatwoot_account_id: string | null
           chatwoot_api_token: string | null
           chatwoot_inbox_id: string | null
@@ -1139,10 +1147,12 @@ export type Database = {
           brand_name?: string | null
           brand_tagline?: string | null
           calcom_api_key?: string | null
+          calcom_booking_url?: string | null
           calcom_enabled?: boolean
           calcom_event_type_id?: string | null
           calcom_notify_queue_id?: string | null
           calcom_timezone?: string | null
+          calcom_webhook_secret?: string | null
           chatwoot_account_id?: string | null
           chatwoot_api_token?: string | null
           chatwoot_inbox_id?: string | null
@@ -1168,10 +1178,12 @@ export type Database = {
           brand_name?: string | null
           brand_tagline?: string | null
           calcom_api_key?: string | null
+          calcom_booking_url?: string | null
           calcom_enabled?: boolean
           calcom_event_type_id?: string | null
           calcom_notify_queue_id?: string | null
           calcom_timezone?: string | null
+          calcom_webhook_secret?: string | null
           chatwoot_account_id?: string | null
           chatwoot_api_token?: string | null
           chatwoot_inbox_id?: string | null

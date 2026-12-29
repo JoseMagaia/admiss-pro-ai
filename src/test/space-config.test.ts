@@ -179,3 +179,36 @@ describe("tenant isolation", () => {
     ]);
   });
 });
+
+import { normalizeCalcomBooking, verifyCalcomSignature } from "../lib/calcom.server";
+
+describe("Cal.com sync", () => {
+  it("reads a booking from the bookings API", () => {
+    const n = normalizeCalcomBooking({
+      uid: "abc", start: "2026-01-12T09:00:00Z", end: "2026-01-12T09:45:00Z", status: "accepted", title: "Consultation",
+      attendees: [{ name: "Ana", email: "ana@example.com", phoneNumber: "+258840000001" }], meetingUrl: "https://meet.example/x",
+    })!;
+    expect(n).toMatchObject({ uid: "abc", start: "2026-01-12T09:00:00.000Z", durationMinutes: 45, status: "confirmed", name: "Ana", email: "ana@example.com", phone: "+258840000001", meetingUrl: "https://meet.example/x", createdByAssistant: false });
+  });
+  it("reads a webhook payload, including reschedules, cancellations and assistant bookings", () => {
+    const n = normalizeCalcomBooking({
+      uid: "new", rescheduleUid: "old", startTime: "2026-01-13T10:00:00Z", endTime: "2026-01-13T10:30:00Z", status: "ACCEPTED",
+      attendees: [{ name: "Rui", email: "lead-258840000002@no-reply.invalid" }],
+      responses: { attendeePhoneNumber: { value: "+258840000002" } }, metadata: { videoCallUrl: "https://cal.video/1", source: "ai-agent" },
+    })!;
+    expect(n).toMatchObject({ uid: "new", rescheduledFromUid: "old", phone: "+258840000002", email: null, meetingUrl: "https://cal.video/1", createdByAssistant: true, durationMinutes: 30 });
+    expect(normalizeCalcomBooking({ uid: "x", status: "accepted" }, { cancelled: true })!.status).toBe("cancelled");
+    expect(normalizeCalcomBooking({ uid: "x", status: "pending" })!.status).toBe("pending");
+    expect(normalizeCalcomBooking({ status: "accepted" })).toBeNull();
+  });
+  it("accepts only webhooks signed with the Space's secret", async () => {
+    const body = JSON.stringify({ triggerEvent: "BOOKING_CREATED" });
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("s3cret"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const sig = Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))), (b) => b.toString(16).padStart(2, "0")).join("");
+    expect(await verifyCalcomSignature("s3cret", body, sig)).toBe(true);
+    expect(await verifyCalcomSignature("other", body, sig)).toBe(false);
+    expect(await verifyCalcomSignature("s3cret", body + " ", sig)).toBe(false);
+    expect(await verifyCalcomSignature("s3cret", body, null)).toBe(false);
+    expect(await verifyCalcomSignature("", body, sig)).toBe(false);
+  });
+});

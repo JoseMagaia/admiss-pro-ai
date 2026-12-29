@@ -379,9 +379,13 @@ export async function buildAvailabilityBrief(db: any, maxSlots = 12): Promise<st
         if (!grouped.has(s.date)) grouped.set(s.date, []);
         grouped.get(s.date)!.push(`${s.label} (${s.start})`);
       }
-      return Array.from(grouped.entries())
+      const lines = Array.from(grouped.entries())
         .map(([d, times]) => `- ${d}: ${times.join(", ")}`)
         .join("\n");
+      // Optional self-booking page: the lead can pick a time there instead of agreeing one in chat.
+      return cfg.bookingUrl
+        ? `${lines}\nSelf-booking link (share it only if the lead prefers to choose a time themselves): ${cfg.bookingUrl}`
+        : lines;
     }
   }
 
@@ -567,6 +571,7 @@ async function upsertLeadBooking(
       external_provider: externalProvider,
       external_booking_uid: externalUid,
       meeting_url: meetingUrl,
+      source: "chat",
     });
   } else {
     const update: Record<string, unknown> = { status, notes };

@@ -435,13 +435,49 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
     try {
       await guard(ANY_ROLE);
     } catch (e) {
-      return { ok: false, error: (e as Error).message };
+      return { ok: false, error: (e as Error).message, warning: null as string | null };
     }
     const db = await scopedDb();
+    const { data: current } = await db
+      .from("appointments")
+      .select("status, appointment_date, external_provider, external_booking_uid")
+      .eq("id", data.id)
+      .maybeSingle();
+    const cur = current as {
+      status: string;
+      appointment_date: string | null;
+      external_provider: string | null;
+      external_booking_uid: string | null;
+    } | null;
+    if (!cur) return { ok: false, error: "Booking not found", warning: null };
+
     const update: Record<string, unknown> = { status: data.status };
     if (data.appointment_date !== undefined) update.appointment_date = data.appointment_date;
+    let warning: string | null = null;
+
+    // Keep Cal.com in step: cancelling or moving a Cal.com booking here does the same there.
+    if (cur.external_provider === "calcom" && cur.external_booking_uid) {
+      const { loadCalcomConfig, cancelCalcomBooking, rescheduleCalcomBooking } = await import("./calcom.server");
+      const cfg = await loadCalcomConfig(db);
+      const cancelling = data.status === "cancelled" && cur.status !== "cancelled";
+      const moving =
+        !!data.appointment_date &&
+        (!cur.appointment_date || new Date(cur.appointment_date).getTime() !== new Date(data.appointment_date).getTime());
+      if (cancelling) {
+        const ok = cfg ? await cancelCalcomBooking(cfg, cur.external_booking_uid, "Cancelled by the team") : false;
+        if (!ok) warning = "Cancelled here, but Cal.com could not be updated. Please cancel it on Cal.com too.";
+      } else if (moving) {
+        const res = cfg
+          ? await rescheduleCalcomBooking(cfg, cur.external_booking_uid, data.appointment_date as string)
+          : { ok: false, uid: null, error: "Cal.com is switched off." };
+        if (!res.ok) {
+          return { ok: false, error: `Cal.com did not accept the new time, so nothing was changed. ${res.error ?? ""}`.trim(), warning: null };
+        }
+        if (res.uid) update.external_booking_uid = res.uid;
+      }
+    }
     const { error } = await db.from("appointments").update(update as never).eq("id", data.id);
-    return { ok: !error, error: error?.message ?? null };
+    return { ok: !error, error: error?.message ?? null, warning };
   });
 
 /* ---------------------------- SETTINGS --------------------------- */

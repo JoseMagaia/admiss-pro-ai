@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarClock, Loader2, PlugZap, Save } from "lucide-react";
+import { CalendarClock, Copy, Loader2, PlugZap, RefreshCw, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { getCalcomSettings, saveCalcomSettings, testCalcomConnection, listCalcomSlots } from "@/lib/calcom.functions";
+import { getCalcomSettings, saveCalcomSettings, testCalcomConnection, listCalcomSlots, syncCalcomBookings } from "@/lib/calcom.functions";
 import { listQueues } from "@/lib/tickets.functions";
 
 /** Super-admin only: connect Cal.com so the AI can book and confirm meetings. */
@@ -28,6 +28,9 @@ export function CalcomSettings() {
   const [eventTypeId, setEventTypeId] = useState("");
   const [timezone, setTimezone] = useState("UTC");
   const [queueId, setQueueId] = useState("");
+  const [bookingUrl, setBookingUrl] = useState("");
+  const [webhookSecret, setWebhookSecret] = useState("");
+  const syncFn = useServerFn(syncCalcomBookings);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [slots, setSlots] = useState<Array<{ start: string; date: string; label: string }>>([]);
 
@@ -38,6 +41,7 @@ export function CalcomSettings() {
     setEventTypeId(s.event_type_id ?? "");
     setTimezone(s.timezone ?? "UTC");
     setQueueId(s.notify_queue_id ?? "");
+    setBookingUrl(s.booking_url ?? "");
   }, [s]);
 
   const save = useMutation({
@@ -49,12 +53,16 @@ export function CalcomSettings() {
           event_type_id: eventTypeId || null,
           timezone: timezone || "UTC",
           notify_queue_id: queueId || null,
+          booking_url: bookingUrl.trim() || null,
+          ...(webhookSecret.trim() ? { webhook_secret: webhookSecret.trim() } : {}),
         },
       }),
     onSuccess: (r) => {
       if (!r.ok) return toast.error(r.error ?? "Failed to save");
       setApiKey("");
+      setWebhookSecret("");
       qc.invalidateQueries({ queryKey: ["calcom-settings"] });
+      qc.invalidateQueries({ queryKey: ["calcom-booking-link"] });
       toast.success("Cal.com settings saved");
     },
     onError: () => toast.error("Failed to save"),
@@ -68,6 +76,18 @@ export function CalcomSettings() {
     },
     onError: (e) => setTestResult((e as Error).message),
   });
+
+  const sync = useMutation({
+    mutationFn: () => syncFn(),
+    onSuccess: (r) => {
+      if (!r.ok && r.error) return toast.error(r.error);
+      toast.success(`Synced ${r.total} Cal.com bookings: ${r.created} new, ${r.updated} refreshed`);
+      qc.invalidateQueries({ queryKey: ["appointments"] });
+    },
+    onError: () => toast.error("Could not reach Cal.com"),
+  });
+  const webhookUrl =
+    typeof window !== "undefined" && s?.space_id ? `${window.location.origin}/api/public/calcom-webhook?space=${s.space_id}` : "";
 
   const preview = useMutation({
     mutationFn: () => slotsFn({ data: { days: 14 } }),
@@ -138,6 +158,57 @@ export function CalcomSettings() {
               ))}
             </select>
           </div>
+        </div>
+
+        <div className="mt-5 space-y-4 rounded-xl border p-4">
+          <div>
+            <p className="text-sm font-medium">Bookings made directly on Cal.com</p>
+            <p className="text-xs text-muted-foreground">
+              Share the booking link with leads who prefer to choose a time themselves. Add the webhook address in
+              Cal.com (Settings → Developer → Webhooks) with the events Booking created, rescheduled and cancelled, and
+              use the same secret here, so those bookings appear in Bookings straight away.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="cal-link">Public booking link</Label>
+              <Input id="cal-link" value={bookingUrl} onChange={(e) => setBookingUrl(e.target.value)} placeholder="https://cal.com/your-team/consultation" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="cal-secret">Webhook secret</Label>
+              <Input
+                id="cal-secret"
+                type="password"
+                value={webhookSecret}
+                onChange={(e) => setWebhookSecret(e.target.value)}
+                placeholder={s?.has_webhook_secret ? "•••••••• (saved — type to replace)" : "Choose a long random phrase"}
+                autoComplete="off"
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="cal-hook">Webhook address for Cal.com</Label>
+            <div className="flex gap-2">
+              <Input id="cal-hook" readOnly value={webhookUrl} className="font-mono text-xs" />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Copy webhook address"
+                disabled={!webhookUrl}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(webhookUrl);
+                  toast.success("Webhook address copied");
+                }}
+              >
+                <Copy className="h-4 w-4" />
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Use the address of your published app, not the preview.</p>
+          </div>
+          <Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending || !s?.enabled}>
+            <RefreshCw className={sync.isPending ? "mr-1 h-4 w-4 animate-spin" : "mr-1 h-4 w-4"} /> Sync bookings now
+          </Button>
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
