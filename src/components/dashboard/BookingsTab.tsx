@@ -415,7 +415,7 @@ export function BookingsTab() {
                           {s}
                         </button>
                       ))}
-                      {a.lead_id && a.status !== "cancelled" && (
+                      {a.lead_id && a.status !== "cancelled" && a.appointment_date && new Date(a.appointment_date).getTime() < Date.now() && (
                         <button
                           type="button"
                           onClick={() => outcomeFor(a)}

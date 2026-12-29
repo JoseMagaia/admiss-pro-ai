@@ -15,7 +15,7 @@ const CARDS = [
 
 export function DashboardStats() {
   const fn = useServerFn(getDashboardStats);
-  const pr = usePeriodRange("stats");
+  const pr = usePeriodRange("stats", "30d");
   const range = pr.range;
   const { data } = useQuery({
     queryKey: ["dashboard-stats", range.from, range.to],

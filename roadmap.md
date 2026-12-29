@@ -40,7 +40,30 @@ Hierarchy: Platform -> Space (tenant) -> Channel/Inbox (`chatwoot_workspaces`, s
 - [ ] Role matrix beyond super admin / admin / agent
 - [ ] Translate the older screens (Messages, Agenda, Pipeline, Orchestration, Settings) through i18n
 
-## Cal.com full integration (requested during the redesign)
-- [ ] Two-way sync: pull Cal.com bookings, live webhook (created / rescheduled / cancelled), cancel in app cancels on Cal.com
-- [ ] Settings: public booking link, webhook address + signing secret, "Sync bookings" button
-- [ ] Bookings tab keeps its name; gains Day / Week / Month / List views, source filter, meeting link
+## Cal.com full integration
+- [x] Two-way sync: pull Cal.com bookings, live webhook (created / rescheduled / cancelled), cancel or move in app does the same on Cal.com
+- [x] Settings: public booking link, webhook address + signing secret, "Sync bookings now"
+- [x] Bookings tab keeps its name; Day / Week / Month / List views, source filter, meeting link
+- [ ] Waiting on the user: Cal.com API key, event type ID, booking link and webhook secret in Settings -> Cal.com; webhook registered in Cal.com with the published address. Not yet exercised against a real Cal.com account.
+
+## Known limitations
+- Stage age before 2026-12-29 is estimated from each record's last update, so the SLA queue starts large.
+- SLA targets in the blueprints (24h / 72h…) are starting values; edit them in Settings -> Space setup.
+- Roles are still super admin / admin / agent; "caller", "specialist", "manager", "viewer" are not separate roles yet.
+- Leads, Pipeline, Messages, Bookings, Orchestration and Settings screens are still English-only; only Today, Dashboard, the Record Workspace, Log activity, Record outcome and Space setup follow the Space language.
+- The pipeline and leads list load the 1,000 most recently updated records (now stated on screen); queues, search, the workspace and the dashboard cover all records.
+- Payments, tasks and file uploads are timeline entries / chat attachments, not own objects yet. Revenue and pipeline value KPIs are not on the dashboard.
+- Messages are read live into the workspace's Conversation tab rather than copied into the timeline.
+- The AI qualification engine still uses the admissions stage keys; a non-education Space works for the team screens, not yet for AI qualification.
+- "Demo Clinic" is a test Space with 10 made-up patients; delete it from Settings -> Spaces when no longer needed.
+
+## Manual QA checklist
+1. Today: each queue count matches its list; SLA badge, owner, attempts, last result and next action show on rows.
+2. Log call from a queue row: result chip -> when chip -> Save (3 clicks); the row's attempts and last result update.
+3. Outcomes due: Record outcome opens pre-filled with the appointment; after saving the row leaves the queue and the record moves stage.
+4. Record Workspace: open from Today, Pipeline card, Leads row, Bookings row/calendar, chat header and Dashboard drill-down; copy link and reopen it.
+5. Change stage / owner in the workspace: Timeline shows who did it.
+6. Switch Space (Default Space <-> Demo Clinic): language, terminology, stages, fields, picklists and currency all change; no records carry over.
+7. Dashboard: click each KPI and funnel step; the list length equals the number.
+8. Settings -> Space setup: change language/terminology/SLA and save; Today reflects it.
+9. Bookings: List, Day, Week, Month; source filter; cancel a Cal.com booking and confirm it is cancelled on Cal.com.
