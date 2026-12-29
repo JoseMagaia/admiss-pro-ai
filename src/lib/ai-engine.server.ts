@@ -6,6 +6,7 @@ import {
   QUALIFICATION_STAGES,
   type QualificationStage,
 } from "./pipeline";
+import { cleanEmail, type BookingPromptContext } from "./chat-booking";
 
 const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
 
@@ -48,7 +49,14 @@ export interface LeadRecord {
   document_received?: boolean | null;
   qualification_status?: string | null;
   notes?: string | null;
+  custom_values?: Record<string, unknown> | null;
 }
+
+/** The fields the assistant may write on a lead. Anything else it returns is ignored. */
+const LEAD_UPDATE_FIELDS = [
+  "lead_name", "student_or_parent", "course_interest", "country_interest", "passport_status", "academic_status",
+  "parent_phone", "financial_alignment", "parent_confirmation", "document_received", "notes",
+] as const;
 
 export interface EngineMessage {
   sender: string;
@@ -65,6 +73,10 @@ export interface QualificationDecision {
   appointment_date?: string | null;
   /** Booking status: pending (confirmation), confirmed, completed, cancelled. */
   appointment_status?: string;
+  /** The time exactly as the assistant wrote it, resolved later in the calendar's time zone. */
+  appointment_raw?: string | null;
+  /** Email the lead gave for the meeting details. */
+  attendee_email?: string | null;
   reasoning?: string;
 }
 
@@ -78,6 +90,28 @@ interface BuildPromptArgs {
   settings: Record<string, unknown> | null;
   lead: LeadRecord;
   history: EngineMessage[];
+  /** Live calendar the assistant can book into from the chat. */
+  booking?: BookingPromptContext | null;
+  /** What happened when the system tried to book (second pass only). */
+  bookingResult?: string | null;
+}
+
+function bookingBlock(b: BookingPromptContext): string {
+  return `=== BOOKING THE MEETING IN THIS CHAT ===
+You book the meeting yourself, inside this conversation: the system creates the calendar event as soon as you return the agreed time.
+This replaces any instruction to send a scheduling link. Never send a booking link and never ask the lead to book on a website.
+Calendar time zone: ${b.timezone}. It is now ${b.now} there. Always state times in this time zone and name it.
+Free times (${b.timezone} time):
+${b.lines || "(no free time in the next 14 days — tell the lead the team will contact them to agree a time)"}
+Email on file for the meeting details: ${b.knownEmail ?? "none yet"}
+
+Only once the lead is qualified (stage ${AI_FINAL_STAGE}):
+1. Offer two of the free times above, on different days when possible. Never offer a time that is not listed.
+2. Ask for the email that should receive the meeting details, unless one is on file. Put it in "attendee_email" the moment you learn it. If the lead has no email, continue without one.
+3. In the turn where the lead chooses a time, set "appointment_date" to that time as local ${b.timezone} time in the form YYYY-MM-DDTHH:MM (no "Z", no offset) and "appointment_status" to "confirmed". If the lead proposes a different time, use it: the system checks the calendar.
+4. Keep "appointment_date" null in every other turn.
+5. Do not claim the meeting is booked in that turn. The system books first and then gives you the real result to pass on.
+Stay at ${AI_FINAL_STAGE} while a time is being agreed; the system moves the lead forward once the meeting exists. Keep answering the lead until then.`;
 }
 
 export function buildSystemPrompt({
@@ -86,6 +120,8 @@ export function buildSystemPrompt({
   settings,
   lead,
   history,
+  booking,
+  bookingResult,
 }: BuildPromptArgs): string {
   const resolved = applyVariables(systemPrompt, variables);
 
@@ -111,6 +147,7 @@ Scholarships: ${settings.scholarship_information ?? ""}`
       financial_alignment: lead.financial_alignment,
       parent_confirmation: lead.parent_confirmation,
       document_received: lead.document_received,
+      email: cleanEmail(lead.custom_values?.["email"]),
       qualification_status: lead.qualification_status ?? "NEW_LEAD",
     },
     null,
@@ -137,7 +174,7 @@ ${historyBlock || "(no prior messages)"}
 ${QUALIFICATION_STAGES.join(" -> ")}
 
 The AI agent's responsibility ends at ${AI_FINAL_STAGE}. Never move the lead past ${AI_FINAL_STAGE}.
-
+${booking ? `\n${bookingBlock(booking)}\n` : ""}
 === DISQUALIFICATION RULES ===
 Set "qualification_status" to "DISQUALIFIED" when the lead clearly does not meet the
 financial conditions to proceed, specifically when ANY of these are true:
@@ -171,10 +208,19 @@ Reply with a SINGLE valid JSON object and nothing else:
   "booking_notes": "",
   "appointment_date": null,
   "appointment_status": "pending",
+  "attendee_email": null,
   "reasoning": "1 short sentence"
 }
 Only include fields in "updates" that you learned in THIS turn (use null otherwise). Set create_booking to true ONLY when the lead reaches QUALIFIED and you are advancing to BOOKING_REQUEST_CREATED.
-Set "appointment_date" to an ISO 8601 datetime (e.g. "2026-06-20T15:00:00Z") ONLY when the lead has agreed to a specific date and time for their booking/consultation call; otherwise keep it null. Keep "appointment_status" as "pending" until the lead explicitly confirms the slot, then you may use "confirmed". This writes the time onto the Booking tab while preserving the booking status.`;
+${
+    booking
+      ? `Follow "BOOKING THE MEETING IN THIS CHAT" for "appointment_date", "appointment_status" and "attendee_email".`
+      : `Set "appointment_date" to an ISO 8601 datetime (e.g. "2026-06-20T15:00:00Z") ONLY when the lead has agreed to a specific date and time for their booking/consultation call; otherwise keep it null. Keep "appointment_status" as "pending" until the lead explicitly confirms the slot, then you may use "confirmed". This writes the time onto the Booking tab while preserving the booking status.`
+  }${
+    bookingResult
+      ? `\n\n=== BOOKING RESULT (from the system — this is what really happened) ===\n${bookingResult}\nWrite "reply" for the lead from this result, following every rule above. Keep "appointment_date" null in this answer.`
+      : ""
+  }`;
 }
 
 function safeParseDecision(content: string, currentStage: string): QualificationDecision {
@@ -202,6 +248,7 @@ function safeParseDecision(content: string, currentStage: string): Qualification
   const rawUpdates = (parsed.updates as Record<string, unknown>) ?? {};
   const updates: Partial<LeadRecord> = {};
   for (const [k, v] of Object.entries(rawUpdates)) {
+    if (!(LEAD_UPDATE_FIELDS as readonly string[]).includes(k)) continue;
     if (v === null || v === undefined || v === "") continue;
     (updates as Record<string, unknown>)[k] = v;
   }
@@ -219,6 +266,8 @@ function safeParseDecision(content: string, currentStage: string): Qualification
     booking_notes: typeof parsed.booking_notes === "string" ? parsed.booking_notes : undefined,
     appointment_date: apptDate,
     appointment_status: apptStatus,
+    appointment_raw: apptDate ? apptRaw : null,
+    attendee_email: cleanEmail(parsed.attendee_email),
     reasoning: typeof parsed.reasoning === "string" ? parsed.reasoning : undefined,
   };
 }
@@ -245,6 +294,8 @@ export interface RunQualificationArgs {
   variables: Record<string, string>;
   settings: Record<string, unknown> | null;
   provider?: ProviderConfig | null;
+  booking?: BookingPromptContext | null;
+  bookingResult?: string | null;
 }
 
 export interface RunQualificationResult {
@@ -439,6 +490,8 @@ export async function runQualification(args: RunQualificationArgs): Promise<RunQ
     settings: args.settings,
     lead: args.lead,
     history: args.history,
+    booking: args.booking ?? null,
+    bookingResult: args.bookingResult ?? null,
   });
 
   const fallbackStage = (args.lead.qualification_status as QualificationStage) || "NEW_LEAD";

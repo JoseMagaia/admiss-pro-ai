@@ -9,6 +9,19 @@ import {
 } from "./ai-engine.server";
 import { addDays, computeSlots, dateKeyInZone, isSlotAvailable } from "./calendar-slots";
 import {
+  bookingPromptContext,
+  bookingResultText,
+  candidateStarts,
+  cleanEmail,
+  resolveRequestedStart,
+  spreadSlots,
+  stageAfterBooking,
+  type BookingAvailability,
+  type BookingOutcome,
+  type FreeSlot,
+  type StageRow,
+} from "./chat-booking";
+import {
   buildSendComponents,
   missingSlots,
   renderTemplateText,
@@ -363,53 +376,96 @@ async function loadBookingCalendar(db: any): Promise<{
 }
 
 /**
- * A compact list of genuinely free slots, handed to the AI so it only ever
- * offers times the calendar can actually honour. When Cal.com is connected its
- * live availability wins over the in-app calendar.
+ * Free times for the next two weeks from the Space's booking calendar: Cal.com when it is connected,
+ * otherwise the in-app calendar. Null when the Space has no calendar to book into.
  */
-export async function buildAvailabilityBrief(db: any, maxSlots = 12): Promise<string | null> {
+export async function loadBookingAvailability(db: any, perDay = 4, maxDays = 5): Promise<BookingAvailability | null> {
   const { loadCalcomConfig, fetchCalcomSlots } = await import("./calcom.server");
   const cfg = await loadCalcomConfig(db);
   if (cfg) {
     const today = dateKeyInZone(new Date(), cfg.timezone);
-    const calSlots = await fetchCalcomSlots(cfg, today, addDays(today, 14), maxSlots);
-    if (calSlots.length > 0) {
-      const grouped = new Map<string, string[]>();
-      for (const s of calSlots) {
-        if (!grouped.has(s.date)) grouped.set(s.date, []);
-        grouped.get(s.date)!.push(`${s.label} (${s.start})`);
-      }
-      const lines = Array.from(grouped.entries())
-        .map(([d, times]) => `- ${d}: ${times.join(", ")}`)
-        .join("\n");
-      // Optional self-booking page: the lead can pick a time there instead of agreeing one in chat.
-      return cfg.bookingUrl
-        ? `${lines}\nSelf-booking link (share it only if the lead prefers to choose a time themselves): ${cfg.bookingUrl}`
-        : lines;
-    }
+    const all = await fetchCalcomSlots(cfg, today, addDays(today, 14), 1000);
+    return { source: "calcom", timezone: cfg.timezone, slots: spreadSlots(all, perDay, maxDays) };
   }
-
   const { calendar, rules, exceptions, busy } = await loadBookingCalendar(db);
   if (!calendar) return null;
-  const today = dateKeyInZone(new Date(), calendar.timezone || "UTC");
-  const slots = computeSlots({
-    calendar,
-    rules,
-    exceptions,
-    busy,
-    fromDate: today,
-    toDate: addDays(today, 14),
-    maxSlots,
-  });
-  if (slots.length === 0) return null;
+  const timezone = calendar.timezone || "UTC";
+  const today = dateKeyInZone(new Date(), timezone);
+  const all = computeSlots({ calendar, rules, exceptions, busy, fromDate: today, toDate: addDays(today, 14), maxSlots: 1000 });
+  return { source: "calendar", timezone, slots: spreadSlots(all as FreeSlot[], perDay, maxDays) };
+}
+
+/**
+ * A compact list of genuinely free slots, handed to responder agents so they only ever
+ * offer times the calendar can actually honour.
+ */
+export async function buildAvailabilityBrief(db: any): Promise<string | null> {
+  const avail = await loadBookingAvailability(db, 4, 4);
+  if (!avail || avail.slots.length === 0) return null;
   const byDate = new Map<string, string[]>();
-  for (const s of slots) {
-    if (!byDate.has(s.date)) byDate.set(s.date, []);
-    byDate.get(s.date)!.push(`${s.label} (${s.start})`);
+  for (const sl of avail.slots) {
+    if (!byDate.has(sl.date)) byDate.set(sl.date, []);
+    byDate.get(sl.date)!.push(`${sl.label} (${sl.start})`);
   }
-  return Array.from(byDate.entries())
+  return `Times are in ${avail.timezone} time.\n${Array.from(byDate.entries())
     .map(([d, times]) => `- ${d}: ${times.join(", ")}`)
-    .join("\n");
+    .join("\n")}`;
+}
+
+/** Every reading of the requested time, checked against the live calendar. Reads only. */
+async function resolveBookingTime(
+  db: any,
+  rawDate: string,
+): Promise<{
+  provider: "calcom" | "calendar" | null;
+  timezone: string;
+  iso: string | null;
+  free: boolean;
+  calcom: import("./calcom.server").CalcomConfig | null;
+  calendarId: string | null;
+  durationMinutes: number;
+}> {
+  const { loadCalcomConfig, fetchCalcomSlots } = await import("./calcom.server");
+  const calcom = await loadCalcomConfig(db);
+  if (calcom) {
+    const candidates = candidateStarts(rawDate, calcom.timezone);
+    if (candidates.length === 0) return { provider: "calcom", timezone: calcom.timezone, iso: null, free: false, calcom, calendarId: null, durationMinutes: 30 };
+    const days = candidates.map((c) => dateKeyInZone(new Date(c), calcom.timezone)).sort();
+    const free = await fetchCalcomSlots(calcom, addDays(days[0]!, -1), addDays(days[days.length - 1]!, 2), 2000);
+    const r = resolveRequestedStart(rawDate, calcom.timezone, free.map((f) => f.start));
+    return { provider: "calcom", timezone: calcom.timezone, ...r, calcom, calendarId: null, durationMinutes: 30 };
+  }
+  const { calendar, rules, exceptions, busy } = await loadBookingCalendar(db);
+  if (!calendar) {
+    return { provider: null, timezone: "UTC", iso: candidateStarts(rawDate, "UTC")[0] ?? null, free: false, calcom: null, calendarId: null, durationMinutes: 30 };
+  }
+  const timezone = calendar.timezone || "UTC";
+  const candidates = candidateStarts(rawDate, timezone);
+  const hit = candidates.find((when) => isSlotAvailable({ calendar, rules, exceptions, busy, when }));
+  return {
+    provider: "calendar",
+    timezone,
+    iso: hit ?? candidates[0] ?? null,
+    free: Boolean(hit),
+    calcom: null,
+    calendarId: calendar.id,
+    durationMinutes: calendar.slot_duration_minutes ?? 30,
+  };
+}
+
+/** Prompt Lab: what a booking for this time would do, checked against the live calendar. Writes nothing. */
+export async function previewChatBooking(db: any, rawDate: string, email: string | null): Promise<BookingOutcome> {
+  const r = await resolveBookingTime(db, rawDate);
+  const base = { provider: r.provider, whenIso: r.iso, timezone: r.provider ? r.timezone : null, email, meetingUrl: null };
+  if (!r.provider) return { ...base, kind: "requested", alternatives: [] };
+  if (r.free) return { ...base, kind: "booked", alternatives: [] };
+  const avail = await loadBookingAvailability(db, 3, 3);
+  return { ...base, kind: "unavailable", alternatives: avail?.slots ?? [] };
+}
+
+export async function loadStageRows(db: any): Promise<StageRow[]> {
+  const { data } = await db.from("pipeline_stages").select("stage_keys, funnel_step, stage_type, position, pipeline_id");
+  return (data ?? []) as StageRow[];
 }
 
 /**
@@ -488,116 +544,146 @@ async function forwardBookingToTeam(
   }
 }
 
-// Create or update a lead's "booking" appointment, writing the agreed time and
-// preserving its status (defaults to pending/confirmation). When Cal.com is
-// connected the slot is booked there for real; otherwise the time is validated
-// against the in-app calendar, so a slot that is closed or already taken is
-// stored as pending instead of being silently confirmed.
+// Create or update a lead's "booking" appointment. With an agreed time, the meeting is booked for real:
+// on Cal.com when it is connected, otherwise in the in-app calendar. The returned outcome says what
+// actually happened, so the assistant never tells a lead a time is booked when it is not.
 async function upsertLeadBooking(
   db: any,
-  params: { phone: string; leadName: string | null; date: string | null; status: string; notes?: string },
-): Promise<void> {
-  let status = BOOKING_STATUSES.includes((params.status ?? "").toLowerCase())
-    ? params.status.toLowerCase()
-    : "pending";
+  params: {
+    phone: string;
+    leadId?: string | null;
+    leadName: string | null;
+    /** The agreed time as written by the assistant (local calendar time, or ISO with offset). */
+    date: string | null;
+    email?: string | null;
+    status: string;
+    notes?: string;
+  },
+): Promise<BookingOutcome> {
+  const baseNotes = params.notes ?? "Set by AI.";
+  const email = cleanEmail(params.email);
 
-  let calendarId: string | null = null;
-  let durationMinutes = 30;
-  let notes = params.notes ?? "Set by AI.";
-  let externalProvider: string | null = null;
-  let externalUid: string | null = null;
-  let meetingUrl: string | null = null;
-  let calcomQueueId: string | null = null;
-  let bookedNow = false;
+  const { data: rows } = await db
+    .from("appointments")
+    .select("id, status, appointment_date, external_booking_uid, meeting_url, attendee_email")
+    .eq("phone_number", params.phone)
+    .eq("appointment_type", "booking")
+    .neq("status", "archived")
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const existing = ((rows ?? [])[0] ?? null) as
+    | { id: string; status: string; appointment_date: string | null; external_booking_uid: string | null; meeting_url: string | null; attendee_email: string | null }
+    | null;
 
-  const { loadCalcomConfig, isCalcomSlotFree, createCalcomBooking } = await import("./calcom.server");
-  const calcom = params.date ? await loadCalcomConfig(db) : null;
-
-  if (params.date && calcom) {
-    calcomQueueId = calcom.notifyQueueId;
-    const free = await isCalcomSlotFree(calcom, params.date);
-    if (!free) {
-      status = "pending";
-      notes = `${notes} (That time is no longer free on Cal.com — needs review.)`;
+  const save = async (fields: Record<string, unknown>) => {
+    if (existing) {
+      await db.from("appointments").update(fields as never).eq("id", existing.id);
     } else {
-      const booking = await createCalcomBooking(calcom, {
-        startIso: params.date,
+      await db.from("appointments").insert({
+        phone_number: params.phone,
+        lead_name: params.leadName,
+        lead_id: params.leadId ?? null,
+        appointment_type: "booking",
+        status: "pending",
+        duration_minutes: 30,
+        notes: baseNotes,
+        source: "chat",
+        ...fields,
+      });
+    }
+  };
+
+  // No time agreed yet: just make sure the team sees a booking request.
+  if (!params.date) {
+    if (!existing) await save(email ? { attendee_email: email } : {});
+    else if (email && !existing.attendee_email) await save({ attendee_email: email });
+    return { kind: "requested", provider: null, whenIso: null, timezone: null, email, meetingUrl: null, alternatives: [] };
+  }
+
+  const r = await resolveBookingTime(db, params.date);
+  const out = (kind: BookingOutcome["kind"], extra: Partial<BookingOutcome> = {}): BookingOutcome => ({
+    kind,
+    provider: r.provider,
+    whenIso: r.iso,
+    timezone: r.provider ? r.timezone : null,
+    email: email ?? existing?.attendee_email ?? null,
+    meetingUrl: existing?.meeting_url ?? null,
+    alternatives: [],
+    ...extra,
+  });
+  const inviteEmail = email ?? existing?.attendee_email ?? null;
+  const sameTime =
+    Boolean(existing?.appointment_date && r.iso) &&
+    Math.abs(Date.parse(existing!.appointment_date!) - Date.parse(r.iso!)) < 60_000;
+
+  // No calendar to check against: keep the time as a request for the team.
+  if (!r.provider || !r.iso) {
+    const status = BOOKING_STATUSES.includes(params.status) ? params.status : "pending";
+    await save({ status: existing && ["confirmed", "completed"].includes(existing.status) ? existing.status : status, notes: baseNotes, ...(r.iso ? { appointment_date: r.iso } : {}), ...(email ? { attendee_email: email } : {}) });
+    return out("requested");
+  }
+
+  // The assistant repeated a time that is already booked: nothing to do.
+  if (existing && sameTime && existing.status === "confirmed" && (r.provider === "calendar" || existing.external_booking_uid)) {
+    return out("unchanged");
+  }
+
+  if (!r.free) {
+    if (!existing) await save({});
+    const avail = await loadBookingAvailability(db, 3, 3);
+    return out("unavailable", { alternatives: avail?.slots ?? [] });
+  }
+
+  let meetingUrl: string | null = existing?.meeting_url ?? null;
+  let uid: string | null = existing?.external_booking_uid ?? null;
+  let kind: BookingOutcome["kind"] = "booked";
+
+  if (r.provider === "calcom" && r.calcom) {
+    const { createCalcomBooking, rescheduleCalcomBooking } = await import("./calcom.server");
+    if (existing?.external_booking_uid && existing.status !== "cancelled") {
+      const moved = await rescheduleCalcomBooking(r.calcom, existing.external_booking_uid, r.iso);
+      if (!moved.ok) {
+        await save({ notes: `${baseNotes} (Could not move the Cal.com booking to the new time — needs review.)` });
+        return out("failed");
+      }
+      uid = moved.uid ?? existing.external_booking_uid;
+      kind = "rescheduled";
+    } else {
+      const booking = await createCalcomBooking(r.calcom, {
+        startIso: r.iso,
         name: params.leadName ?? "Lead",
+        email: inviteEmail,
         phone: params.phone,
         notes: params.notes ?? null,
       });
-      if (booking.ok) {
-        status = "confirmed";
-        externalProvider = "calcom";
-        externalUid = booking.uid ?? null;
-        meetingUrl = booking.meetingUrl ?? null;
-        bookedNow = true;
-        notes = `${notes} (Booked on Cal.com.)`;
-      } else {
-        status = "pending";
-        notes = `${notes} (Cal.com booking failed — needs review.)`;
+      if (!booking.ok) {
+        await save({ status: "pending", appointment_date: r.iso, notes: `${baseNotes} (Cal.com booking failed — needs review.)`, ...(email ? { attendee_email: email } : {}) });
+        return out("failed");
       }
-    }
-  } else if (params.date) {
-    const { calendar, rules, exceptions, busy } = await loadBookingCalendar(db);
-    if (calendar) {
-      calendarId = calendar.id;
-      durationMinutes = calendar.slot_duration_minutes ?? 30;
-      const free = isSlotAvailable({ calendar, rules, exceptions, busy, when: params.date });
-      if (!free) {
-        status = "pending";
-        notes = `${notes} (Requested time is outside availability or already booked — needs review.)`;
-      }
+      uid = booking.uid ?? null;
+      meetingUrl = booking.meetingUrl ?? null;
     }
   }
 
-  const { data: existing } = await db
-    .from("appointments")
-    .select("id")
-    .eq("phone_number", params.phone)
-    .eq("appointment_type", "booking")
-    .maybeSingle();
+  await save({
+    status: "confirmed",
+    appointment_date: r.iso,
+    duration_minutes: r.durationMinutes,
+    notes: `${baseNotes} (${r.provider === "calcom" ? "Booked on Cal.com from the chat." : "Reserved in the calendar from the chat."})`,
+    ...(r.calendarId ? { calendar_id: r.calendarId } : {}),
+    ...(r.provider === "calcom" ? { external_provider: "calcom", external_booking_uid: uid, meeting_url: meetingUrl } : {}),
+    ...(inviteEmail ? { attendee_email: inviteEmail } : {}),
+    ...(params.leadId ? { lead_id: params.leadId } : {}),
+  });
 
-  if (!existing) {
-    await db.from("appointments").insert({
-      phone_number: params.phone,
-      lead_name: params.leadName,
-      appointment_type: "booking",
-      status,
-      appointment_date: params.date,
-      calendar_id: calendarId,
-      duration_minutes: durationMinutes,
-      notes,
-      external_provider: externalProvider,
-      external_booking_uid: externalUid,
-      meeting_url: meetingUrl,
-      source: "chat",
-    });
-  } else {
-    const update: Record<string, unknown> = { status, notes };
-    // Only overwrite the date when the AI actually captured one.
-    if (params.date) {
-      update.appointment_date = params.date;
-      update.duration_minutes = durationMinutes;
-      if (calendarId) update.calendar_id = calendarId;
-      if (externalProvider) {
-        update.external_provider = externalProvider;
-        update.external_booking_uid = externalUid;
-        update.meeting_url = meetingUrl;
-      }
-    }
-    await db.from("appointments").update(update as never).eq("id", existing.id);
-  }
-
-  if (bookedNow && params.date) {
-    await forwardBookingToTeam(db, {
-      phone: params.phone,
-      leadName: params.leadName,
-      whenIso: params.date,
-      meetingUrl,
-      queueId: calcomQueueId,
-    });
-  }
+  await forwardBookingToTeam(db, {
+    phone: params.phone,
+    leadName: params.leadName,
+    whenIso: r.iso,
+    meetingUrl,
+    queueId: r.calcom?.notifyQueueId ?? null,
+  });
+  return out(kind, { meetingUrl, email: inviteEmail });
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -616,15 +702,53 @@ export function extractBookingDirective(text: string): { date: string | null; st
 }
 
 export async function applyDecision(lead: LeadRecord, decision: QualificationDecision): Promise<LeadRecord> {
+  return (await applyDecisionWithBooking(lead, decision)).lead;
+}
+
+/** Saves what the assistant decided and books the meeting when a time was agreed. */
+export async function applyDecisionWithBooking(
+  lead: LeadRecord,
+  decision: QualificationDecision,
+): Promise<{ lead: LeadRecord; booking: BookingOutcome | null }> {
   const db = await admin();
   const previousStage = lead.qualification_status;
+  const newEmail = cleanEmail(decision.attendee_email);
+  const knownEmail = newEmail ?? cleanEmail(lead.custom_values?.["email"]);
+  const requestedTime = decision.appointment_raw ?? decision.appointment_date ?? null;
+
+  // Book first, so the stage and the reply reflect what really happened.
+  let booking: BookingOutcome | null = null;
+  if (decision.create_booking || decision.qualification_status === "BOOKING_REQUEST_CREATED" || requestedTime) {
+    try {
+      booking = await upsertLeadBooking(db, {
+        phone: lead.phone_number,
+        leadId: lead.id ?? null,
+        leadName: decision.updates.lead_name ?? lead.lead_name ?? null,
+        date: requestedTime,
+        email: knownEmail,
+        status: decision.appointment_status ?? "pending",
+        notes: decision.booking_notes || "Auto-created by AI after qualification.",
+      });
+    } catch (e) {
+      console.error("Chat booking failed:", e);
+      booking = requestedTime
+        ? { kind: "failed", provider: null, whenIso: null, timezone: null, email: knownEmail, meetingUrl: null, alternatives: [] }
+        : null;
+    }
+  }
+
+  let stage: string = decision.qualification_status;
+  if (booking && (booking.kind === "booked" || booking.kind === "rescheduled")) {
+    stage = stageAfterBooking(await loadStageRows(db), stage) ?? stage;
+  }
 
   const update: Record<string, unknown> = {
     ...decision.updates,
-    qualification_status: decision.qualification_status,
+    qualification_status: stage,
     // Lets the timeline show the AI (not "System") as the author of this stage change.
     change_actor: "ai|AI agent",
   };
+  if (newEmail) update["custom_values"] = { ...(lead.custom_values ?? {}), email: newEmail };
 
   const { data: updated } = await db
     .from("leads")
@@ -635,28 +759,12 @@ export async function applyDecision(lead: LeadRecord, decision: QualificationDec
 
   const finalLead = (updated as LeadRecord) ?? { ...lead, ...update };
 
-  // Create / update the booking request when advancing into the booking stage
-  // or when the AI captured a specific appointment time for this lead.
-  if (
-    decision.create_booking ||
-    decision.qualification_status === "BOOKING_REQUEST_CREATED" ||
-    decision.appointment_date
-  ) {
-    await upsertLeadBooking(db, {
-      phone: lead.phone_number,
-      leadName: finalLead.lead_name ?? null,
-      date: decision.appointment_date ?? null,
-      status: decision.appointment_status ?? "pending",
-      notes: decision.booking_notes ?? "Auto-created by AI after qualification.",
-    });
-  }
-
   // Fire HTTP actions only when the stage actually changed.
-  if (previousStage !== decision.qualification_status) {
-    await runHttpActions(decision.qualification_status, finalLead);
+  if (previousStage !== stage) {
+    await runHttpActions(stage, finalLead);
   }
 
-  return finalLead;
+  return { lead: finalLead, booking };
 }
 
 // Send a message to a WhatsApp contact through Chatwoot using the given
@@ -1831,8 +1939,20 @@ export async function processInboundMessage(params: {
   // agent has switched the AI back on (ai_resumed), it resumes replying to the
   // next message in context per its defined role.
   const aiResumed = (conv as Record<string, unknown> | null)?.ai_resumed === true;
-  const stageStop =
-    lead.qualification_status === "BOOKING_REQUEST_CREATED" || stageBeyondAi(lead.qualification_status);
+  // While a meeting time is still being agreed in the chat the assistant keeps talking; it stops once
+  // the meeting exists (the lead is then with the team) or when there is no calendar to book into.
+  let availability: BookingAvailability | null = null;
+  let stageStop = stageBeyondAi(lead.qualification_status);
+  if (!stageStop || aiResumed) {
+    try {
+      availability = await loadBookingAvailability(db);
+    } catch (e) {
+      console.error("Booking availability failed:", e);
+    }
+  }
+  if (!stageStop && lead.qualification_status === "BOOKING_REQUEST_CREATED") {
+    stageStop = !availability || (await leadHasMeetingTime(db, phone));
+  }
   if (stageStop && !aiResumed) {
     return {
       reply: "",
@@ -1844,8 +1964,10 @@ export async function processInboundMessage(params: {
   const ctx = await loadAiContext();
   const history = await recentHistory(phone);
 
-  const { decision, error } = await runQualification({
-    lead,
+  const bookingCtx = availability
+    ? bookingPromptContext(availability, cleanEmail(lead.custom_values?.["email"]))
+    : null;
+  const engineArgs = {
     history,
     userMessage: message,
     systemPrompt: ctx.systemPrompt,
@@ -1854,9 +1976,19 @@ export async function processInboundMessage(params: {
     variables: ctx.variables,
     settings: ctx.settings,
     provider: ctx.provider,
-  });
+    booking: bookingCtx,
+  };
+  const { decision, error } = await runQualification({ ...engineArgs, lead });
 
-  const updatedLead = await applyDecision(lead, decision);
+  const applied = await applyDecisionWithBooking(lead, decision);
+  const updatedLead = applied.lead;
+
+  // A time was agreed: the system tried to book it, so the message is rewritten from the real result.
+  const bookingResult = applied.booking ? bookingResultText(applied.booking) : null;
+  if (bookingResult) {
+    const second = await runQualification({ ...engineArgs, lead: updatedLead, bookingResult });
+    if (!second.error && second.decision.reply.trim()) decision.reply = second.decision.reply;
+  }
 
   // Mark inbound message processed.
   await db
@@ -2209,6 +2341,20 @@ export async function processScheduledMessages(): Promise<{ processed: number }>
     processed += 1;
   }
   return { processed };
+}
+
+/** Does this lead already have a meeting time on the Bookings list? */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function leadHasMeetingTime(db: any, phone: string): Promise<boolean> {
+  const { data } = await db
+    .from("appointments")
+    .select("id")
+    .eq("phone_number", phone)
+    .eq("appointment_type", "booking")
+    .not("appointment_date", "is", null)
+    .in("status", ["pending", "confirmed", "completed"])
+    .limit(1);
+  return (data ?? []).length > 0;
 }
 
 export function stageBeyondAi(stage?: string | null): boolean {
@@ -2900,7 +3046,9 @@ async function tryWorkflowResponder(params: {
       await upsertLeadBooking(db, {
         phone: params.phone,
         leadName: params.lead.lead_name ?? null,
+        leadId: (params.lead as { id?: string }).id ?? null,
         date: booking.date,
+        email: cleanEmail((params.lead as { custom_values?: Record<string, unknown> | null }).custom_values?.["email"]),
         status: booking.status,
         notes: "Set by AI responder agent.",
       });

@@ -19,7 +19,7 @@ export const Route = createFileRoute("/api/public/calcom-webhook")({
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { makeScopedClient } = await import("@/lib/space-context.server");
-        const { verifyCalcomSignature, normalizeCalcomBooking, upsertCalcomAppointment } = await import("@/lib/calcom.server");
+        const { verifyCalcomSignature, normalizeCalcomBooking, upsertCalcomAppointment, advanceLeadForBooking } = await import("@/lib/calcom.server");
         const db = makeScopedClient(supabaseAdmin, spaceId);
 
         const { data: settings } = await db
@@ -60,7 +60,16 @@ export const Route = createFileRoute("/api/public/calcom-webhook")({
             link_phone: booking.phone,
           });
         }
-        return json({ ok: true, result });
+        // A new or moved booking puts its record in the scheduled-meeting stage.
+        let recordId: string | null = null;
+        if (result !== "skipped" && (event === "BOOKING_CREATED" || event === "BOOKING_RESCHEDULED")) {
+          try {
+            recordId = await advanceLeadForBooking(db, booking);
+          } catch (e) {
+            console.error("Cal.com webhook: could not link the booking to a record", e);
+          }
+        }
+        return json({ ok: true, result, linked: Boolean(recordId) });
       },
     },
   },

@@ -44,7 +44,8 @@ Hierarchy: Platform -> Space (tenant) -> Channel/Inbox (`chatwoot_workspaces`, s
 - [x] Two-way sync: pull Cal.com bookings, live webhook (created / rescheduled / cancelled), cancel or move in app does the same on Cal.com
 - [x] Settings: public booking link, webhook address + signing secret, "Sync bookings now"
 - [x] Bookings tab keeps its name; Day / Week / Month / List views, source filter, meeting link
-- [ ] Waiting on the user: Cal.com API key, event type ID, booking link and webhook secret in Settings -> Cal.com; webhook registered in Cal.com with the published address. Not yet exercised against a real Cal.com account.
+- [x] In-chat booking: the qualification agent offers live free times, books the agreed time on Cal.com through the API (no link), writes its message from the real result, and the lead moves to the scheduled-meeting stage; a booking made directly on Cal.com does the same through the webhook. Checked in Prompt Lab against the live calendar (read-only).
+- [ ] Waiting on the user: one real booking from a WhatsApp chat (creates the Cal.com event and emails) and one booking on the Cal.com page (webhook) have not been exercised; confirm the webhook is registered in Cal.com with the published address.
 
 ## Known limitations
 - Stage age before 2026-12-29 is estimated from each record's last update, so the SLA queue starts large.

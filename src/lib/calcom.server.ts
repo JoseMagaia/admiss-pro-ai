@@ -149,7 +149,7 @@ export async function createCalcomBooking(
 
   const res = await fetch(`${CAL_BASE}/bookings`, {
     method: "POST",
-    headers: headers(cfg.apiKey, "2024-08-13"),
+    headers: headers(cfg.apiKey, "2026-02-25"),
     body: JSON.stringify({
       start: new Date(params.startIso).toISOString(),
       eventTypeId: cfg.eventTypeId,
@@ -188,7 +188,7 @@ export async function createCalcomBooking(
 export async function cancelCalcomBooking(cfg: CalcomConfig, uid: string, reason?: string): Promise<boolean> {
   const res = await fetch(`${CAL_BASE}/bookings/${encodeURIComponent(uid)}/cancel`, {
     method: "POST",
-    headers: headers(cfg.apiKey, "2024-08-13"),
+    headers: headers(cfg.apiKey, "2026-02-25"),
     body: JSON.stringify({ cancellationReason: reason ?? "Cancelled in admissions dashboard" }),
   });
   if (!res.ok) console.error(`Cal.com cancel failed [${res.status}]: ${await res.text()}`);
@@ -426,5 +426,44 @@ export async function upsertCalcomAppointment(db: any, n: NormalizedBooking): Pr
     return "skipped";
   }
   return "created";
+}
+
+/**
+ * A meeting was booked on Cal.com (for example through the public booking page): find the record it
+ * belongs to, by phone or by the email on file, link the booking to it and move it to the Space's
+ * scheduled-meeting stage when it is still earlier in the pipeline. Returns the record id, if any.
+ */
+export async function advanceLeadForBooking(db: any, n: NormalizedBooking): Promise<string | null> {
+  const { stageAfterBooking } = await import("./chat-booking");
+  let lead: { id: string; qualification_status: string | null; custom_values: Record<string, unknown> | null } | null = null;
+  const digits = (n.phone ?? "").replace(/\D/g, "");
+  if (digits.length >= 7) {
+    const { data } = await db
+      .from("leads").select("id, qualification_status, custom_values")
+      .ilike("phone_number", `%${digits.slice(-9)}`).order("updated_at", { ascending: false }).limit(1);
+    lead = (data ?? [])[0] ?? null;
+  }
+  if (!lead && n.email) {
+    const { data } = await db
+      .from("leads").select("id, qualification_status, custom_values")
+      .eq("custom_values->>email", n.email.toLowerCase()).order("updated_at", { ascending: false }).limit(1);
+    lead = (data ?? [])[0] ?? null;
+  }
+  if (!lead) return null;
+
+  await db.from("appointments").update({ lead_id: lead.id }).eq("external_booking_uid", n.uid).is("lead_id", null);
+
+  const update: Record<string, unknown> = {};
+  if (n.email && !lead.custom_values?.["email"]) update["custom_values"] = { ...(lead.custom_values ?? {}), email: n.email.toLowerCase() };
+  if (n.status === "confirmed") {
+    const { data: stages } = await db.from("pipeline_stages").select("stage_keys, funnel_step, stage_type, position, pipeline_id");
+    const next = stageAfterBooking(stages ?? [], lead.qualification_status);
+    if (next) {
+      update["qualification_status"] = next;
+      update["change_actor"] = "system|Cal.com";
+    }
+  }
+  if (Object.keys(update).length > 0) await db.from("leads").update(update).eq("id", lead.id);
+  return lead.id;
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

@@ -68,7 +68,14 @@ export interface LabTurnResult {
   reply: string;
   stage: string;
   updates: Record<string, string | boolean>;
-  booking: { date: string | null; status: string; createsRequest: boolean } | null;
+  booking: {
+    date: string | null;
+    status: string;
+    createsRequest: boolean;
+    /** What a real chat would do with this time, checked against the live calendar. */
+    summary?: string;
+    wouldBook?: boolean;
+  } | null;
   reasoning: string | null;
   modelUsed: string;
   promptUsed: string;
@@ -102,12 +109,16 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
       loadAiContext,
       loadResponderContext,
       buildAvailabilityBrief,
+      loadBookingAvailability,
+      previewChatBooking,
+      loadStageRows,
       extractBookingDirective,
       stageBeyondAi,
       runInSpace,
     } = await import("./admissions.server");
     const { runQualification, runResponderAgent, detectHumanTakeover } = await import("./ai-engine.server");
     const { AI_FINAL_STAGE } = await import("./pipeline");
+    const { bookingPromptContext, bookingResultText, cleanEmail, formatInZone, stageAfterBooking } = await import("./chat-booking");
 
     const isMain = data.agentId === DEFAULT_AGENT_ID;
     const sid = await activeSpaceId();
@@ -117,7 +128,18 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
       // Same rules as a live chat: asking for a person hands over to the team.
       if (detectHumanTakeover(data.message)) return { ...blank, silent: "human" };
       // The main agent stops once a booking request exists or the team owns the stage.
-      if (isMain && (stageNow === AI_FINAL_STAGE || stageBeyondAi(stageNow))) return { ...blank, silent: "stage" };
+      // The main agent stops once the meeting exists; while a time is still being agreed it keeps talking.
+      let availability = null;
+      if (isMain && !stageBeyondAi(stageNow)) {
+        try {
+          availability = await loadBookingAvailability(db);
+        } catch (e) {
+          console.error("Prompt Lab: calendar availability failed", e);
+        }
+      }
+      if (isMain && (stageBeyondAi(stageNow) || (stageNow === AI_FINAL_STAGE && !availability))) {
+        return { ...blank, silent: "stage" };
+      }
 
       let ctx;
       if (isMain) {
@@ -137,8 +159,8 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
       }));
 
       if (isMain) {
-        const out = await runQualification({
-          lead,
+        const knownEmail = cleanEmail(data.lead["email"]);
+        const engineArgs = {
           history,
           userMessage: data.message,
           systemPrompt,
@@ -147,27 +169,65 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
           variables: ctx.variables,
           settings: ctx.settings,
           provider: ctx.provider,
-        });
+          booking: availability ? bookingPromptContext(availability, knownEmail) : null,
+        };
+        const labLead = { ...lead, custom_values: knownEmail ? { email: knownEmail } : null };
+        const out = await runQualification({ ...engineArgs, lead: labLead });
         const d = out.decision;
-        const hasBooking = Boolean(d.appointment_date) || d.create_booking;
+        const email = d.attendee_email ?? knownEmail;
+        const updates = plainUpdates(d.updates as Record<string, unknown>);
+        if (d.attendee_email) updates["email"] = d.attendee_email;
+        let reply = d.reply;
+        let stage: string = d.qualification_status;
+        let booking: LabTurnResult["booking"] = d.create_booking
+          ? { date: null, status: "pending", createsRequest: true, summary: "Would add a booking request for your team." }
+          : null;
+
+        // A time was agreed: check it against the live calendar (nothing is booked) and let the
+        // agent write its message from that result, exactly as a real chat does.
+        const requested = d.appointment_raw ?? d.appointment_date ?? null;
+        if (requested) {
+          const outcome = await previewChatBooking(db, requested, email ?? null);
+          const where = outcome.provider === "calcom" ? "Cal.com" : "your calendar";
+          const when = outcome.whenIso ? `${formatInZone(outcome.whenIso, outcome.timezone ?? "UTC")} (${outcome.timezone ?? "UTC"} time)` : requested;
+          let summary = `Would save ${when} as a request for your team — no calendar is connected.`;
+          if (outcome.kind === "booked") {
+            const next = stageAfterBooking(await loadStageRows(db), stage);
+            if (next) stage = next;
+            summary = `Would book ${when} on ${where}. ${
+              outcome.provider === "calcom"
+                ? email
+                  ? `Cal.com would email the meeting details to ${email}.`
+                  : "No email captured, so the lead would get no invitation email."
+                : ""
+            } The lead would move to the scheduled-meeting stage and your team would be notified. The time is free on the live calendar; nothing was booked in the sandbox.`;
+          } else if (outcome.kind === "unavailable") {
+            summary = `${when} is not free on ${where}, so nothing would be booked and the agent offers other times.`;
+          }
+          booking = { date: outcome.whenIso, status: outcome.kind === "booked" ? "confirmed" : "pending", createsRequest: false, summary, wouldBook: outcome.kind === "booked" };
+          const resultText = bookingResultText(outcome);
+          if (resultText) {
+            const second = await runQualification({ ...engineArgs, lead: labLead, bookingResult: resultText });
+            if (!second.error && second.decision.reply.trim()) reply = second.decision.reply;
+          }
+        }
         return {
           ...blank,
           error: out.error ?? null,
-          reply: d.reply,
-          stage: d.qualification_status,
-          updates: plainUpdates(d.updates as Record<string, unknown>),
-          booking: hasBooking
-            ? { date: d.appointment_date ?? null, status: d.appointment_status ?? "pending", createsRequest: d.create_booking }
-            : null,
+          reply,
+          stage,
+          updates,
+          booking,
           reasoning: d.reasoning ?? null,
           modelUsed: out.modelUsed,
           promptUsed: out.promptUsed,
+          usedCalendar: Boolean(availability),
         };
       }
 
-      let availability: string | null = null;
+      let brief: string | null = null;
       try {
-        availability = await buildAvailabilityBrief(db);
+        brief = await buildAvailabilityBrief(db);
       } catch (e) {
         console.error("Prompt Lab: calendar availability failed", e);
       }
@@ -181,7 +241,7 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
         history,
         userMessage: data.message,
         provider: ctx.provider,
-        availability,
+        availability: brief,
       });
       const booking = extractBookingDirective(out.reply);
       return {
@@ -191,7 +251,7 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
         booking: booking.date ? { date: booking.date, status: booking.status, createsRequest: false } : null,
         modelUsed: out.modelUsed,
         promptUsed: out.promptUsed ?? "",
-        usedCalendar: Boolean(availability),
+        usedCalendar: Boolean(brief),
       };
     };
 

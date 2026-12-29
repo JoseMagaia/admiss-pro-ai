@@ -21,6 +21,7 @@ export const LAB_LEAD_FIELDS = [
   "parent_confirmation",
   "document_received",
   "notes",
+  "email",
 ] as const;
 
 export const LAB_START_STAGE = "NEW_LEAD";

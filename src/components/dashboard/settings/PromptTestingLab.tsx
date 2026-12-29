@@ -33,7 +33,7 @@ const SILENT_TEXT = {
   human:
     "In a real chat this message asks for a person: the AI would stay silent and hand the conversation to your team.",
   stage:
-    "In a real chat the main agent stays silent at this stage, because the lead is already with your team. Change the stage on the right to keep testing.",
+    "In a real chat the main agent stays silent at this stage: the meeting is booked (or there is no calendar to book into) and the lead is with your team. Change the stage on the right to keep testing.",
 } as const;
 
 function fieldLabel(key: string) {
@@ -339,10 +339,8 @@ function AiBubble({ entry }: { entry: Extract<Entry, { kind: "ai" }> }) {
           <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
             <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              {r.booking.date
-                ? `Would book ${formatWhen(r.booking.date)} (${r.booking.status})`
-                : "Would create a booking request for your team"}
-              {" — not booked in the sandbox."}
+              {r.booking.summary ??
+                `${r.booking.date ? `Would book ${formatWhen(r.booking.date)} (${r.booking.status})` : "Would create a booking request for your team"} — not booked in the sandbox.`}
             </span>
           </p>
         )}
