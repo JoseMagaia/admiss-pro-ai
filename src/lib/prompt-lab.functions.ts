@@ -119,6 +119,8 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
     const { runQualification, runResponderAgent, detectHumanTakeover } = await import("./ai-engine.server");
     const { AI_FINAL_STAGE } = await import("./pipeline");
     const { bookingPromptContext, bookingResultText, cleanEmail, formatInZone, stageAfterBooking } = await import("./chat-booking");
+    const { keepStageProgress, leadHistoryBrief } = await import("./lead-history");
+    const { DEFAULT_TIMEZONE } = await import("./space/config");
 
     const isMain = data.agentId === DEFAULT_AGENT_ID;
     const sid = await activeSpaceId();
@@ -158,6 +160,9 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
         message_content: m.text,
       }));
 
+      // The sandbox lead has no meetings or team activity; the agent still gets the same history rules.
+      const labContext = leadHistoryBrief({ appointments: [], activities: [], timeZone: availability?.timezone ?? DEFAULT_TIMEZONE, messageCount: history.length });
+
       if (isMain) {
         const knownEmail = cleanEmail(data.lead["email"]);
         const engineArgs = {
@@ -170,15 +175,18 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
           settings: ctx.settings,
           provider: ctx.provider,
           booking: availability ? bookingPromptContext(availability, knownEmail) : null,
+          leadContext: labContext,
         };
         const labLead = { ...lead, custom_values: knownEmail ? { email: knownEmail } : null };
+        const stageRows = await loadStageRows(db);
         const out = await runQualification({ ...engineArgs, lead: labLead });
         const d = out.decision;
         const email = d.attendee_email ?? knownEmail;
         const updates = plainUpdates(d.updates as Record<string, unknown>);
         if (d.attendee_email) updates["email"] = d.attendee_email;
         let reply = d.reply;
-        let stage: string = d.qualification_status;
+        // As in a real chat, a lead never goes back to a stage it already passed.
+        let stage: string = keepStageProgress(stageRows, stageNow, d.qualification_status);
         let booking: LabTurnResult["booking"] = d.create_booking
           ? { date: null, status: "pending", createsRequest: true, summary: "Would add a booking request for your team." }
           : null;
@@ -192,7 +200,7 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
           const when = outcome.whenIso ? `${formatInZone(outcome.whenIso, outcome.timezone ?? "UTC")} (${outcome.timezone ?? "UTC"} time)` : requested;
           let summary = `Would save ${when} as a request for your team — no calendar is connected.`;
           if (outcome.kind === "booked") {
-            const next = stageAfterBooking(await loadStageRows(db), stage);
+            const next = stageAfterBooking(stageRows, stage);
             if (next) stage = next;
             summary = `Would book ${when} on ${where}. ${
               outcome.provider === "calcom"
@@ -242,6 +250,7 @@ export const simulateAgentTurn = createServerFn({ method: "POST" })
         userMessage: data.message,
         provider: ctx.provider,
         availability: brief,
+        leadContext: labContext,
       });
       const booking = extractBookingDirective(out.reply);
       return {

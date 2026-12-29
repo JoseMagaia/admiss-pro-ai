@@ -19,8 +19,9 @@ export interface BookingAvailability {
 }
 
 export interface BookingOutcome {
-  /** booked/rescheduled: the event exists. unavailable/failed: it does not. requested: only a request for the team. */
-  kind: "booked" | "rescheduled" | "unchanged" | "unavailable" | "failed" | "requested";
+  /** booked/rescheduled: the event exists. unavailable/failed: it does not. requested: only a request for the team.
+   *  already_booked: refused, the lead still holds an upcoming meeting (whenIso/meetingUrl describe that meeting). */
+  kind: "booked" | "rescheduled" | "unchanged" | "unavailable" | "failed" | "requested" | "already_booked";
   provider: "calcom" | "calendar" | null;
   whenIso: string | null;
   timezone: string | null;
@@ -191,6 +192,15 @@ Your reply MUST include this exact meeting link for the lead, on its own line.`
       "Do not say anything is booked.",
     ].join("\n");
   }
+  if (o.kind === "already_booked") {
+    return [
+      `NOT BOOKED: this lead already has an upcoming meeting on ${when}. A lead can hold only one upcoming meeting; a new one is possible only after that meeting is cancelled or its date has passed.`,
+      o.meetingUrl ? `Meeting link: ${o.meetingUrl}` : "",
+      "Remind the lead of that existing date and time (naming the time zone) and its link when one is given. If they want a different time, tell them the team will arrange the change. Do not say a new meeting is booked and do not offer other times.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
   if (o.kind === "failed") {
     return `NOT BOOKED: the calendar could not create the meeting for ${when}. The request was passed to the team. Tell the lead the team will confirm the time shortly. Do not say it is booked.`;
   }
@@ -200,7 +210,7 @@ Your reply MUST include this exact meeting link for the lead, on its own line.`
 
 /** Guarantee the outgoing confirmation carries the real calendar link, even if the model omits it. */
 export function bookingReplyWithMeetingLink(reply: string, outcome: BookingOutcome | null): string {
-  if (!outcome || (outcome.kind !== "booked" && outcome.kind !== "rescheduled") || !outcome.meetingUrl) return reply;
+  if (!outcome || !["booked", "rescheduled", "already_booked"].includes(outcome.kind) || !outcome.meetingUrl) return reply;
   if (reply.includes(outcome.meetingUrl)) return reply;
   const label = outcome.meetingUrl.includes("meet.google.com") ? "Google Meet" : "Meeting link";
   const text = reply.trim();
@@ -215,7 +225,7 @@ export interface StageRow {
   pipeline_id: string | null;
 }
 
-const LEGACY_ORDER = [
+export const LEGACY_ORDER = [
   "NEW_LEAD", "NAME_CAPTURED", "STRUCTURAL_CONFIRMATION", "COURSE_IDENTIFIED", "DESTINATION_IDENTIFIED",
   "ACADEMIC_PROFILE_VERIFIED", "DOCUMENT_REQUESTED", "FINANCIAL_ALIGNMENT", "PARENT_CONTACT_RECEIVED",
   "QUALIFIED", "BOOKING_REQUEST_CREATED", "BOOKING_CONFIRMATION_CALL",

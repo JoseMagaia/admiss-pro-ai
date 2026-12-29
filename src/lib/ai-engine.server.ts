@@ -80,6 +80,9 @@ export interface QualificationDecision {
   reasoning?: string;
 }
 
+/** How many of the latest messages an agent reads in full. */
+const HISTORY_TURNS = 20;
+
 function applyVariables(text: string, variables: Record<string, string>): string {
   return text.replace(/\{\{\s*([A-Z0-9_]+)\s*\}\}/g, (_, name) => variables[name] ?? `{{${name}}}`);
 }
@@ -94,6 +97,33 @@ interface BuildPromptArgs {
   booking?: BookingPromptContext | null;
   /** What happened when the system tried to book (second pass only). */
   bookingResult?: string | null;
+  /** Meetings, team activity and the rules that follow from them (see lead-history.ts). */
+  leadContext?: string | null;
+  /** The lead still holds an upcoming meeting, so nothing new may be booked. */
+  meetingLocked?: boolean;
+}
+
+/** Everything captured about the lead so far; every agent reads the same memory. */
+function leadMemory(lead: LeadRecord): string {
+  return JSON.stringify(
+    {
+      lead_name: lead.lead_name,
+      student_or_parent: lead.student_or_parent,
+      course_interest: lead.course_interest,
+      country_interest: lead.country_interest,
+      passport_status: lead.passport_status,
+      academic_status: lead.academic_status,
+      parent_phone: lead.parent_phone,
+      financial_alignment: lead.financial_alignment,
+      parent_confirmation: lead.parent_confirmation,
+      document_received: lead.document_received,
+      email: cleanEmail(lead.custom_values?.["email"]),
+      notes: lead.notes ?? null,
+      qualification_status: lead.qualification_status ?? "NEW_LEAD",
+    },
+    null,
+    2,
+  );
 }
 
 function bookingBlock(b: BookingPromptContext): string {
@@ -122,6 +152,8 @@ export function buildSystemPrompt({
   history,
   booking,
   bookingResult,
+  leadContext,
+  meetingLocked,
 }: BuildPromptArgs): string {
   const resolved = applyVariables(systemPrompt, variables);
 
@@ -135,27 +167,10 @@ Active programs: ${settings.active_programs ?? ""}
 Scholarships: ${settings.scholarship_information ?? ""}`
     : "";
 
-  const leadBlock = JSON.stringify(
-    {
-      lead_name: lead.lead_name,
-      student_or_parent: lead.student_or_parent,
-      course_interest: lead.course_interest,
-      country_interest: lead.country_interest,
-      passport_status: lead.passport_status,
-      academic_status: lead.academic_status,
-      parent_phone: lead.parent_phone,
-      financial_alignment: lead.financial_alignment,
-      parent_confirmation: lead.parent_confirmation,
-      document_received: lead.document_received,
-      email: cleanEmail(lead.custom_values?.["email"]),
-      qualification_status: lead.qualification_status ?? "NEW_LEAD",
-    },
-    null,
-    2,
-  );
+  const leadBlock = leadMemory(lead);
 
   const historyBlock = history
-    .slice(-12)
+    .slice(-HISTORY_TURNS)
     .map((h) => `${h.sender === "lead" ? "Student" : "Assistant"}: ${h.message_content}`)
     .join("\n");
 
@@ -166,7 +181,7 @@ ${settingsBlock}
 
 === CURRENT LEAD MEMORY (known so far) ===
 ${leadBlock}
-
+${leadContext ? `\n${leadContext}\n` : ""}
 === RECENT CONVERSATION ===
 ${historyBlock || "(no prior messages)"}
 
@@ -213,7 +228,9 @@ Reply with a SINGLE valid JSON object and nothing else:
 }
 Only include fields in "updates" that you learned in THIS turn (use null otherwise). Set create_booking to true ONLY when the lead reaches QUALIFIED and you are advancing to BOOKING_REQUEST_CREATED.
 ${
-    booking
+    meetingLocked
+      ? `This lead already has an upcoming meeting: keep "appointment_date" null and "create_booking" false.`
+      : booking
       ? `Follow "BOOKING THE MEETING IN THIS CHAT" for "appointment_date", "appointment_status" and "attendee_email".`
       : `Set "appointment_date" to an ISO 8601 datetime (e.g. "2026-06-20T15:00:00Z") ONLY when the lead has agreed to a specific date and time for their booking/consultation call; otherwise keep it null. Keep "appointment_status" as "pending" until the lead explicitly confirms the slot, then you may use "confirmed". This writes the time onto the Booking tab while preserving the booking status.`
   }${
@@ -296,6 +313,8 @@ export interface RunQualificationArgs {
   provider?: ProviderConfig | null;
   booking?: BookingPromptContext | null;
   bookingResult?: string | null;
+  leadContext?: string | null;
+  meetingLocked?: boolean;
 }
 
 export interface RunQualificationResult {
@@ -492,6 +511,8 @@ export async function runQualification(args: RunQualificationArgs): Promise<RunQ
     history: args.history,
     booking: args.booking ?? null,
     bookingResult: args.bookingResult ?? null,
+    leadContext: args.leadContext ?? null,
+    meetingLocked: args.meetingLocked ?? false,
   });
 
   const fallbackStage = (args.lead.qualification_status as QualificationStage) || "NEW_LEAD";
@@ -577,6 +598,12 @@ export interface RunResponderArgs {
   provider?: ProviderConfig | null;
   /** Human-readable list of genuinely free slots on the booking calendar. */
   availability?: string | null;
+  /** Meetings, team activity and the rules that follow from them (see lead-history.ts). */
+  leadContext?: string | null;
+  /** What happened when the system tried to book (second pass only). */
+  bookingResult?: string | null;
+  /** The lead still holds an upcoming meeting, so nothing new may be booked. */
+  meetingLocked?: boolean;
 }
 
 
@@ -595,6 +622,9 @@ function buildResponderPrompt(args: {
   lead: LeadRecord;
   history: EngineMessage[];
   availability?: string | null;
+  leadContext?: string | null;
+  bookingResult?: string | null;
+  meetingLocked?: boolean;
 }): string {
   const resolved = applyVariables(args.systemPrompt, args.variables);
 
@@ -609,19 +639,24 @@ Active programs: ${args.settings.active_programs ?? ""}
 Scholarships: ${args.settings.scholarship_information ?? ""}`
     : "";
 
-  const leadBlock = JSON.stringify(
-    {
-      lead_name: args.lead.lead_name,
-      course_interest: args.lead.course_interest,
-      country_interest: args.lead.country_interest,
-      qualification_status: args.lead.qualification_status ?? "NEW_LEAD",
-    },
-    null,
-    2,
-  );
+  const leadBlock = leadMemory(args.lead);
+
+  const bookingCapability = args.meetingLocked
+    ? "This lead already has an upcoming meeting (see the lead history). Do not agree, offer or book another time."
+    : `${
+        args.availability
+          ? `These are the ONLY times currently free on our booking calendar (times shown in the calendar's own time zone):
+${args.availability}
+Offer times from this list only. If the lead asks for something outside it, say it is taken and propose the closest free options above.`
+          : "No calendar availability is configured, so agree a time that fits our stated working hours."
+      }
+If the lead agrees to a specific date and time for their consultation/booking call, append on a NEW LINE at the very END of your message a directive in EXACTLY this format:
+[[BOOKING: <ISO8601 datetime> | <status>]]
+where <status> is one of: pending, confirmed (use "pending" unless the lead explicitly confirms). Example: [[BOOKING: 2026-06-20T15:00:00Z | pending]]
+This directive is automatically removed before the message is sent — NEVER mention it to the lead. Omit it entirely if no specific date and time was agreed.`;
 
   const historyBlock = args.history
-    .slice(-12)
+    .slice(-HISTORY_TURNS)
     .map((h) => `${h.sender === "lead" ? "Student" : "Assistant"}: ${h.message_content}`)
     .join("\n");
 
@@ -632,25 +667,19 @@ ${settingsBlock}
 
 === LEAD MEMORY ===
 ${leadBlock}
-
+${args.leadContext ? `\n${args.leadContext}\n` : ""}
 === RECENT CONVERSATION ===
 ${historyBlock || "(no prior messages)"}
 
 === BOOKING CAPABILITY ===
-${
-  args.availability
-    ? `These are the ONLY times currently free on our booking calendar (times shown in the calendar's own time zone):
-${args.availability}
-Offer times from this list only. If the lead asks for something outside it, say it is taken and propose the closest free options above.`
-    : "No calendar availability is configured, so agree a time that fits our stated working hours."
-}
-If the lead agrees to a specific date and time for their consultation/booking call, append on a NEW LINE at the very END of your message a directive in EXACTLY this format:
-[[BOOKING: <ISO8601 datetime> | <status>]]
-where <status> is one of: pending, confirmed (use "pending" unless the lead explicitly confirms). Example: [[BOOKING: 2026-06-20T15:00:00Z | pending]]
-This directive is automatically removed before the message is sent — NEVER mention it to the lead. Omit it entirely if no specific date and time was agreed.
+${bookingCapability}
 
 === OUTPUT FORMAT ===
-Reply with ONLY the WhatsApp message text to send to the lead (optionally followed by the booking directive above). Do not use JSON, labels, or quotation marks around the message.`;
+Reply with ONLY the WhatsApp message text to send to the lead (optionally followed by the booking directive above). Do not use JSON, labels, or quotation marks around the message.${
+    args.bookingResult
+      ? `\n\n=== BOOKING RESULT (from the system — this is what really happened) ===\n${args.bookingResult}\nWrite the message for the lead from this result. Do not add a booking directive in this answer.`
+      : ""
+  }`;
 }
 
 export async function runResponderAgent(args: RunResponderArgs): Promise<RunResponderResult> {
@@ -661,6 +690,9 @@ export async function runResponderAgent(args: RunResponderArgs): Promise<RunResp
     lead: args.lead,
     history: args.history,
     availability: args.availability ?? null,
+    leadContext: args.leadContext ?? null,
+    bookingResult: args.bookingResult ?? null,
+    meetingLocked: args.meetingLocked ?? false,
   });
 
 

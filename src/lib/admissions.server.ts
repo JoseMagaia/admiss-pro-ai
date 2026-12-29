@@ -23,6 +23,14 @@ import {
   type StageRow,
 } from "./chat-booking";
 import {
+  activeBooking,
+  keepStageProgress,
+  leadHistoryBrief,
+  openBookingRequest,
+  type LeadActivity,
+  type LeadAppointment,
+} from "./lead-history";
+import {
   buildSendComponents,
   missingSlots,
   renderTemplateText,
@@ -292,9 +300,59 @@ export async function recentHistory(phone: string): Promise<EngineMessage[]> {
     .from("whatsapp_messages")
     .select("sender, message_content")
     .eq("phone_number", phone)
-    .order("received_at", { ascending: true })
+    .order("received_at", { ascending: false })
     .limit(30);
-  return (data as EngineMessage[]) ?? [];
+  // The latest messages, oldest first: the agent must read the end of the thread, not its beginning.
+  return ((data as EngineMessage[]) ?? []).reverse();
+}
+
+const APPOINTMENT_FIELDS =
+  "id, status, appointment_date, appointment_type, meeting_url, external_booking_uid, attendee_email, source, created_at";
+
+/** Every meeting on the Bookings list for this lead (matched by record or by phone), newest first. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function loadLeadAppointments(db: any, who: { leadId?: string | null; phone: string }): Promise<LeadAppointment[]> {
+  const digits = who.phone.replace(/\D/g, "");
+  const filters = [
+    who.leadId ? `lead_id.eq.${who.leadId}` : null,
+    digits.length >= 7 ? `phone_number.like.*${digits.slice(-9)}` : null,
+  ].filter(Boolean);
+  let q = db.from("appointments").select(APPOINTMENT_FIELDS).neq("status", "archived");
+  q = filters.length ? q.or(filters.join(",")) : q.eq("phone_number", who.phone);
+  const { data } = await q.order("created_at", { ascending: false }).limit(25);
+  return (data ?? []) as LeadAppointment[];
+}
+
+/** What the app knows about this lead beyond the chat: meetings, team activity, and whether a meeting is upcoming. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function loadLeadContext(db: any, lead: { id?: string; phone_number: string }): Promise<{ brief: string; active: LeadAppointment | null }> {
+  const [appointments, acts, stages, settings, count] = await Promise.all([
+    loadLeadAppointments(db, { leadId: lead.id ?? null, phone: lead.phone_number }),
+    lead.id
+      ? db
+          .from("activities")
+          .select("event_type, occurred_at, actor_label, disposition_code, summary, metadata")
+          .eq("lead_id", lead.id)
+          .in("event_type", ["stage_changed", "call_attempted", "call_completed", "outcome_recorded", "note_added"])
+          .order("occurred_at", { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: [] }),
+    db.from("pipeline_stages").select("label, stage_keys"),
+    db.from("space_settings").select("timezone").maybeSingle(),
+    db.from("whatsapp_messages").select("id", { count: "exact", head: true }).eq("phone_number", lead.phone_number),
+  ]);
+  const labels = new Map<string, string>();
+  for (const st of (stages.data ?? []) as Array<{ label: string | null; stage_keys: string[] | null }>) {
+    for (const k of st.stage_keys ?? []) if (st.label) labels.set(k, st.label);
+  }
+  const brief = leadHistoryBrief({
+    appointments,
+    activities: (acts.data ?? []) as LeadActivity[],
+    timeZone: (settings.data as { timezone?: string | null } | null)?.timezone || DEFAULT_TIMEZONE,
+    stageLabel: (k) => labels.get(k) ?? k,
+    ...(typeof count.count === "number" ? { messageCount: count.count } : {}),
+  });
+  return { brief, active: activeBooking(appointments) };
 }
 
 async function runHttpActions(stage: string, lead: LeadRecord) {
@@ -565,23 +623,18 @@ async function upsertLeadBooking(
   const baseNotes = params.notes ?? "Set by AI.";
   const email = cleanEmail(params.email);
 
-  const { data: rows } = await db
-    .from("appointments")
-    .select("id, status, appointment_date, external_booking_uid, meeting_url, attendee_email")
-    .eq("phone_number", params.phone)
-    .eq("appointment_type", "booking")
-    .neq("status", "archived")
-    .order("created_at", { ascending: false })
-    .limit(1);
-  const existing = ((rows ?? [])[0] ?? null) as
-    | { id: string; status: string; appointment_date: string | null; external_booking_uid: string | null; meeting_url: string | null; attendee_email: string | null }
-    | null;
+  // One upcoming meeting per lead. A new booking fills in an open request that has no time yet;
+  // otherwise it becomes a new row, so cancelled and past meetings stay in the history untouched.
+  const appointments = await loadLeadAppointments(db, { leadId: params.leadId ?? null, phone: params.phone });
+  const active = activeBooking(appointments);
+  const existing = openBookingRequest(appointments);
 
+  let rowId: string | null = existing?.id ?? null;
   const save = async (fields: Record<string, unknown>) => {
-    if (existing) {
-      await db.from("appointments").update(fields as never).eq("id", existing.id);
+    if (rowId) {
+      await db.from("appointments").update(fields as never).eq("id", rowId);
     } else {
-      await db.from("appointments").insert({
+      const { data: created } = await db.from("appointments").insert({
         phone_number: params.phone,
         lead_name: params.leadName,
         lead_id: params.leadId ?? null,
@@ -591,12 +644,14 @@ async function upsertLeadBooking(
         notes: baseNotes,
         source: "chat",
         ...fields,
-      });
+      }).select("id").maybeSingle();
+      rowId = (created as { id: string } | null)?.id ?? null;
     }
   };
 
   // No time agreed yet: just make sure the team sees a booking request.
   if (!params.date) {
+    if (active) return { kind: "unchanged", provider: null, whenIso: active.appointment_date, timezone: null, email, meetingUrl: active.meeting_url ?? null, alternatives: [] };
     if (!existing) await save(email ? { attendee_email: email } : {});
     else if (email && !existing.attendee_email) await save({ attendee_email: email });
     return { kind: "requested", provider: null, whenIso: null, timezone: null, email, meetingUrl: null, alternatives: [] };
@@ -614,20 +669,22 @@ async function upsertLeadBooking(
     ...extra,
   });
   const inviteEmail = email ?? existing?.attendee_email ?? null;
-  const sameTime =
-    Boolean(existing?.appointment_date && r.iso) &&
-    Math.abs(Date.parse(existing!.appointment_date!) - Date.parse(r.iso!)) < 60_000;
+
+  // The lead still holds an upcoming meeting: nothing new is booked until it is cancelled or has passed.
+  if (active) {
+    const sameTime = Boolean(r.iso) && Math.abs(Date.parse(active.appointment_date!) - Date.parse(r.iso!)) < 60_000;
+    return out(sameTime ? "unchanged" : "already_booked", {
+      whenIso: active.appointment_date,
+      meetingUrl: active.meeting_url ?? null,
+      email: active.attendee_email ?? email,
+    });
+  }
 
   // No calendar to check against: keep the time as a request for the team.
   if (!r.provider || !r.iso) {
     const status = BOOKING_STATUSES.includes(params.status) ? params.status : "pending";
-    await save({ status: existing && ["confirmed", "completed"].includes(existing.status) ? existing.status : status, notes: baseNotes, ...(r.iso ? { appointment_date: r.iso } : {}), ...(email ? { attendee_email: email } : {}) });
+    await save({ status: status === "cancelled" || status === "completed" ? "pending" : status, notes: baseNotes, ...(r.iso ? { appointment_date: r.iso } : {}), ...(email ? { attendee_email: email } : {}) });
     return out("requested");
-  }
-
-  // The assistant repeated a time that is already booked: nothing to do.
-  if (existing && sameTime && existing.status === "confirmed" && (r.provider === "calendar" || existing.external_booking_uid)) {
-    return out("unchanged");
   }
 
   if (!r.free) {
@@ -636,39 +693,9 @@ async function upsertLeadBooking(
     return out("unavailable", { alternatives: avail?.slots ?? [] });
   }
 
-  let meetingUrl: string | null = existing?.meeting_url ?? null;
-  let uid: string | null = existing?.external_booking_uid ?? null;
-  let kind: BookingOutcome["kind"] = "booked";
-
-  if (r.provider === "calcom" && r.calcom) {
-    const { createCalcomBooking, rescheduleCalcomBooking, waitForCalcomMeetingUrl } = await import("./calcom.server");
-    if (existing?.external_booking_uid && existing.status !== "cancelled") {
-      const moved = await rescheduleCalcomBooking(r.calcom, existing.external_booking_uid, r.iso);
-      if (!moved.ok) {
-        await save({ notes: `${baseNotes} (Could not move the Cal.com booking to the new time — needs review.)` });
-        return out("failed");
-      }
-      uid = moved.uid ?? existing.external_booking_uid;
-      kind = "rescheduled";
-    } else {
-      const booking = await createCalcomBooking(r.calcom, {
-        startIso: r.iso,
-        name: params.leadName ?? "Lead",
-        email: inviteEmail,
-        phone: params.phone,
-        notes: params.notes ?? null,
-      });
-      if (!booking.ok) {
-        await save({ status: "pending", appointment_date: r.iso, notes: `${baseNotes} (Cal.com booking failed — needs review.)`, ...(email ? { attendee_email: email } : {}) });
-        return out("failed");
-      }
-      uid = booking.uid ?? null;
-      meetingUrl = booking.meetingUrl ?? null;
-    }
-    if (uid && !meetingUrl) meetingUrl = await waitForCalcomMeetingUrl(r.calcom, uid);
-  }
-
-  await save({
+  let meetingUrl: string | null = null;
+  let uid: string | null = null;
+  const booked = () => ({
     status: "confirmed",
     appointment_date: r.iso,
     duration_minutes: r.durationMinutes,
@@ -679,6 +706,30 @@ async function upsertLeadBooking(
     ...(params.leadId ? { lead_id: params.leadId } : {}),
   });
 
+  if (r.provider === "calcom" && r.calcom) {
+    const { createCalcomBooking, waitForCalcomMeetingUrl } = await import("./calcom.server");
+    const booking = await createCalcomBooking(r.calcom, {
+      startIso: r.iso,
+      name: params.leadName ?? "Lead",
+      email: inviteEmail,
+      phone: params.phone,
+      notes: params.notes ?? null,
+    });
+    if (!booking.ok) {
+      await save({ status: "pending", appointment_date: r.iso, notes: `${baseNotes} (Cal.com booking failed — needs review.)`, ...(email ? { attendee_email: email } : {}) });
+      return out("failed");
+    }
+    uid = booking.uid ?? null;
+    meetingUrl = booking.meetingUrl ?? null;
+    if (uid && !meetingUrl) {
+      // Store the booking before waiting for its link, so Cal.com's own notification finds this row.
+      await save(booked());
+      meetingUrl = await waitForCalcomMeetingUrl(r.calcom, uid);
+    }
+  }
+
+  await save(booked());
+
   await forwardBookingToTeam(db, {
     phone: params.phone,
     leadName: params.leadName,
@@ -686,7 +737,7 @@ async function upsertLeadBooking(
     meetingUrl,
     queueId: r.calcom?.notifyQueueId ?? null,
   });
-  return out(kind, { meetingUrl, email: inviteEmail });
+  return out("booked", { meetingUrl, email: inviteEmail });
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -740,9 +791,11 @@ export async function applyDecisionWithBooking(
     }
   }
 
-  let stage: string = decision.qualification_status;
+  // A lead never goes back to a stage it already passed, whatever the assistant returned.
+  const stageRows = await loadStageRows(db);
+  let stage: string = keepStageProgress(stageRows, previousStage, decision.qualification_status);
   if (booking && (booking.kind === "booked" || booking.kind === "rescheduled")) {
-    stage = stageAfterBooking(await loadStageRows(db), stage) ?? stage;
+    stage = stageAfterBooking(stageRows, stage) ?? stage;
   }
 
   const update: Record<string, unknown> = {
@@ -1954,7 +2007,7 @@ export async function processInboundMessage(params: {
     }
   }
   if (!stageStop && lead.qualification_status === "BOOKING_REQUEST_CREATED") {
-    stageStop = !availability || (await leadHasMeetingTime(db, phone));
+    stageStop = !availability || (await leadHasMeetingTime(db, { leadId: lead.id ?? null, phone }));
   }
   if (stageStop && !aiResumed) {
     return {
@@ -1966,8 +2019,13 @@ export async function processInboundMessage(params: {
 
   const ctx = await loadAiContext();
   const history = await recentHistory(phone);
+  const leadContext = await loadLeadContext(db, lead).catch((e) => {
+    console.error("Lead history failed:", e);
+    return { brief: "", active: null };
+  });
 
-  const bookingCtx = availability
+  // No free times are offered while the lead still holds an upcoming meeting.
+  const bookingCtx = availability && !leadContext.active
     ? bookingPromptContext(availability, cleanEmail(lead.custom_values?.["email"]))
     : null;
   const engineArgs = {
@@ -1980,6 +2038,8 @@ export async function processInboundMessage(params: {
     settings: ctx.settings,
     provider: ctx.provider,
     booking: bookingCtx,
+    leadContext: leadContext.brief || null,
+    meetingLocked: Boolean(leadContext.active),
   };
   const { decision, error } = await runQualification({ ...engineArgs, lead });
 
@@ -2347,18 +2407,10 @@ export async function processScheduledMessages(): Promise<{ processed: number }>
   return { processed };
 }
 
-/** Does this lead already have a meeting time on the Bookings list? */
+/** Does this lead hold an upcoming meeting? A cancelled meeting or one whose date has passed does not count. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function leadHasMeetingTime(db: any, phone: string): Promise<boolean> {
-  const { data } = await db
-    .from("appointments")
-    .select("id")
-    .eq("phone_number", phone)
-    .eq("appointment_type", "booking")
-    .not("appointment_date", "is", null)
-    .in("status", ["pending", "confirmed", "completed"])
-    .limit(1);
-  return (data ?? []).length > 0;
+async function leadHasMeetingTime(db: any, who: { leadId?: string | null; phone: string }): Promise<boolean> {
+  return activeBooking(await loadLeadAppointments(db, who)) !== null;
 }
 
 export function stageBeyondAi(stage?: string | null): boolean {
@@ -3024,7 +3076,11 @@ async function tryWorkflowResponder(params: {
 
 
     const history = await recentHistory(params.phone);
-    const { reply, error } = await runResponderAgent({
+    const leadContext = await loadLeadContext(db, params.lead).catch((e) => {
+      console.error("Lead history failed:", e);
+      return { brief: "", active: null };
+    });
+    const responderArgs = {
       systemPrompt: ctx.systemPrompt,
       model: ctx.model,
       temperature: ctx.temperature,
@@ -3034,8 +3090,12 @@ async function tryWorkflowResponder(params: {
       history,
       userMessage: params.message,
       provider: ctx.provider,
-      availability: await buildAvailabilityBrief(db),
-    });
+      // No free times are offered while the lead still holds an upcoming meeting.
+      availability: leadContext.active ? null : await buildAvailabilityBrief(db),
+      leadContext: leadContext.brief || null,
+      meetingLocked: Boolean(leadContext.active),
+    };
+    const { reply, error } = await runResponderAgent(responderArgs);
 
 
     if (error || !reply) {
@@ -3057,6 +3117,13 @@ async function tryWorkflowResponder(params: {
         status: booking.status,
         notes: "Set by AI responder agent.",
       });
+      // The message is rewritten from what really happened, so it never claims a booking that was refused.
+      const resultText = bookingResultText(bookingOutcome);
+      if (resultText) {
+        const second = await runResponderAgent({ ...responderArgs, bookingResult: resultText });
+        const rewritten = extractBookingDirective(second.reply ?? "").clean;
+        if (!second.error && rewritten.trim()) cleanReply = rewritten;
+      }
     }
     cleanReply = bookingReplyWithMeetingLink(cleanReply, bookingOutcome);
 
