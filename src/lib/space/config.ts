@@ -42,11 +42,14 @@ export interface FieldDef {
   position: number;
 }
 
+/** Picklist metadata (target stage, workflow name, weight, contact flag…). Plain values only. */
+export type TaxMeta = Record<string, string | number | boolean | null>;
+
 export interface TaxValue {
   taxonomy: string;
   code: string;
   labels: Labels;
-  meta: Record<string, unknown>;
+  meta: TaxMeta;
   position: number;
 }
 

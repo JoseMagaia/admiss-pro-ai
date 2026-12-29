@@ -42,6 +42,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { LeadPanel } from "@/components/dashboard/messages/LeadPanel";
+import { useRecordActions } from "@/components/dashboard/space/actions";
+import { useSpace } from "@/components/dashboard/space/SpaceProvider";
+import { ClipboardList } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -369,6 +372,8 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
   const activeConv = (activeData as { conversation?: Conversation | null } | undefined)?.conversation ?? null;
   const activePhone = (activeData as { phone?: string } | undefined)?.phone ?? active;
   const takeover = activeConv?.human_takeover ?? false;
+  const recordActions = useRecordActions();
+  const space = useSpace();
   const activeScheduled = scheduled.filter((s) => digitsOnly(s.phone_number) === activeDigits && s.status === "pending");
   const workflowState =
     (statesData?.states ?? []).find(
@@ -779,6 +784,16 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                     disabled={toggleTakeover.isPending}
                   />
                 </label>
+                {activePhone && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1 px-2 text-xs"
+                    onClick={() => recordActions.openRecordByPhone(activePhone)}
+                  >
+                    <ClipboardList className="h-3.5 w-3.5" /> {space.t("a.open_record")}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="icon"

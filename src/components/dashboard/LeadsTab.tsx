@@ -2,7 +2,10 @@ import { usePersistentState } from "@/hooks/usePersistentState";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Search, UserCog, Bot, Trash2, Pause, Play, MessageSquare, ArrowUpDown } from "lucide-react";
+import { Search, UserCog, Bot, Trash2, Pause, Play, MessageSquare, ArrowUpDown, PanelRightOpen } from "lucide-react";
+import { ContactsTab } from "./ContactsTab";
+import { useRecordActions } from "./space/actions";
+import { useSpace } from "./space/SpaceProvider";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -96,6 +99,10 @@ export function LeadsTab() {
   const deleteFn = useServerFn(deleteLead);
   const statesFn = useServerFn(listWorkflowStates);
   const pauseFn = useServerFn(pauseLeadWorkflow);
+  const { openRecord } = useRecordActions();
+  const space = useSpace();
+  // Contacts used to be a separate tab listing the same records; it now lives here as the directory/export view.
+  const [view, setView] = usePersistentState<"records" | "directory">("leads.view", "records");
   const [filter, setFilter] = usePersistentState("leads.filter", "all");
   const [search, setSearch] = usePersistentState("leads.search", "");
   const [timeFilter, setTimeFilter] = usePersistentState("leads.time", "all");
@@ -200,8 +207,39 @@ export function LeadsTab() {
   }, [leads, filter, search, timeFilter, sort, globalQuery]);
 
 
+  const viewToggle = (
+    <div className="inline-flex rounded-lg border bg-card p-0.5 text-sm">
+      {(["records", "directory"] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={view === v}
+          onClick={() => setView(v)}
+          className={cn("rounded-md px-3 py-1.5 font-medium", view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}
+        >
+          {v === "records" ? "Records" : "Directory & export"}
+        </button>
+      ))}
+    </div>
+  );
+  if (view === "directory") {
+    return (
+      <div className="space-y-4">
+        {viewToggle}
+        <ContactsTab />
+      </div>
+    );
+  }
+  const totalRecords = (data as { total?: number } | undefined)?.total ?? leads.length;
+
   return (
     <div className="space-y-4">
+      {viewToggle}
+      {totalRecords > leads.length && (
+        <p className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-xs">
+          Showing the {leads.length.toLocaleString()} most recently updated of {totalRecords.toLocaleString()} records. Use the search at the top of the page to find any other record.
+        </p>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative max-w-xs flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -294,6 +332,15 @@ export function LeadsTab() {
                     >
                       <MessageSquare className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
                       {l.lead_name ?? "—"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openRecord(l.id)}
+                      className="ml-2 inline-flex rounded p-1 align-middle text-muted-foreground hover:bg-muted hover:text-primary"
+                      aria-label={space.t("a.open_record")}
+                      title={space.t("a.open_record")}
+                    >
+                      <PanelRightOpen className="h-3.5 w-3.5" />
                     </button>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">

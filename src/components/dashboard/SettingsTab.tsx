@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Building2, BookOpen, Bot, Variable, Webhook, FlaskConical, Plug, Cpu, UserCog, Network, Boxes, Ticket, Server, Volume2, CalendarClock } from "lucide-react";
+import { Building2, BookOpen, Bot, Variable, Webhook, FlaskConical, Plug, Cpu, UserCog, Network, Boxes, Ticket, Server, Volume2, CalendarClock, SlidersHorizontal } from "lucide-react";
+import { SpaceSetup } from "./space/SpaceSetup";
 import { cn } from "@/lib/utils";
 import { CompanySettingsForm, ProgramSettingsForm, ChatwootSettingsForm } from "./settings/SettingsForms";
 import { AiPromptEditor } from "./settings/AiPromptEditor";
@@ -17,6 +18,7 @@ import { CalcomSettings } from "./settings/CalcomSettings";
 import { canAccessSettingsSection, type AppRole } from "@/lib/roles";
 
 const SECTIONS = [
+  { id: "space_setup", label: "Space setup", icon: SlidersHorizontal },
   { id: "company", label: "Company", icon: Building2 },
   { id: "programs", label: "Programs", icon: BookOpen },
   { id: "provider", label: "AI Provider", icon: Cpu },
@@ -38,7 +40,7 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 export function SettingsTab({ role }: { role: AppRole | null }) {
   const allowed = SECTIONS.filter((s) => canAccessSettingsSection(role, s.id));
-  const [section, setSection] = useState<SectionId>(allowed[0]?.id ?? "company");
+  const [section, setSection] = useState<SectionId>(allowed.find((x) => x.id === "company")?.id ?? allowed[0]?.id ?? "company");
 
   const activeSection = allowed.some((s) => s.id === section) ? section : allowed[0]?.id;
 
@@ -67,6 +69,7 @@ export function SettingsTab({ role }: { role: AppRole | null }) {
       </nav>
 
       <div>
+        {activeSection === "space_setup" && <SpaceSetup />}
         {activeSection === "company" && <CompanySettingsForm />}
         {activeSection === "programs" && <ProgramSettingsForm />}
         {activeSection === "provider" && <AiProviderSettings />}

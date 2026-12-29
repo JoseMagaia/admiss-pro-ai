@@ -1,6 +1,6 @@
 // Industry blueprints: seed configuration that is cloned into a Space's own tables.
 // They are data, not code branches — after cloning, the Space edits its own copy.
-import type { Labels, SpaceRules, StageType } from "./config";
+import type { Labels, SpaceRules, StageType, TaxMeta } from "./config";
 import type { Locale, Terms } from "./i18n";
 
 export interface BlueprintStage {
@@ -10,7 +10,7 @@ export interface BlueprintField {
   code: string; labels: Labels; type: string; group: string; groupLabels: Labels;
   taxonomy?: string; sourceColumn?: string; required?: boolean; showInList?: boolean; showInCard?: boolean; reportable?: boolean;
 }
-export interface BlueprintTax { taxonomy: string; code: string; labels: Labels; meta?: Record<string, unknown> }
+export interface BlueprintTax { taxonomy: string; code: string; labels: Labels; meta?: TaxMeta }
 export interface Blueprint {
   code: string;
   name: Labels;

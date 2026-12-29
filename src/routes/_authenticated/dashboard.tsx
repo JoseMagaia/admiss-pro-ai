@@ -1,4 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { SpaceProvider, useSpace } from "@/components/dashboard/space/SpaceProvider";
+import { WorkspaceHost } from "@/components/dashboard/space/WorkspaceHost";
+import { TodayTab } from "@/components/dashboard/space/TodayTab";
+import { FunnelDashboard } from "@/components/dashboard/space/FunnelDashboard";
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -10,9 +14,10 @@ import {
   KanbanSquare,
   Workflow as WorkflowIcon,
   ClipboardCheck,
-  Contact as ContactIcon,
   Settings as SettingsIcon,
   Gauge,
+  ListTodo,
+  BarChart3,
   ArrowLeft,
   LogOut,
   Loader2,
@@ -22,7 +27,6 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/ui/sonner";
 import { LeadsTab } from "@/components/dashboard/LeadsTab";
 import { MessagesTab } from "@/components/dashboard/MessagesTab";
-import { ContactsTab } from "@/components/dashboard/ContactsTab";
 import { BookingsTab } from "@/components/dashboard/BookingsTab";
 import { PipelineTab } from "@/components/dashboard/PipelineTab";
 import { OrchestrationTab } from "@/components/dashboard/OrchestrationTab";
@@ -46,10 +50,23 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
       { name: "robots", content: "noindex" },
     ],
   }),
-  component: Dashboard,
+  // ?record=<id> opens the Record Workspace on top of any tab (deep link, scoped to the active Space).
+  validateSearch: (s: Record<string, unknown>): { record?: string } =>
+    typeof s["record"] === "string" && s["record"] ? { record: s["record"] } : {},
+  component: DashboardPage,
 });
 
+function DashboardPage() {
+  return (
+    <SpaceProvider>
+      <Dashboard />
+    </SpaceProvider>
+  );
+}
+
 const ALL_TABS = [
+  { id: "today", label: "Today", icon: ListTodo },
+  { id: "dashboard", label: "Dashboard", icon: BarChart3 },
   { id: "messages", label: "Messages", icon: MessageSquare },
   { id: "bookings", label: "Bookings", icon: Calendar },
   { id: "pipeline", label: "Pipeline", icon: KanbanSquare },
@@ -57,7 +74,6 @@ const ALL_TABS = [
   { id: "orchestration", label: "Orchestration", icon: WorkflowIcon },
   { id: "advanced", label: "Advanced", icon: Gauge },
   { id: "leads", label: "Leads", icon: Users },
-  { id: "contacts", label: "Contacts", icon: ContactIcon },
   { id: "settings", label: "Settings", icon: SettingsIcon },
 ] as const;
 
@@ -73,7 +89,14 @@ const FILTERABLE_TABS: Record<string, string> = {
 
 function Dashboard() {
   const { loading, profile, signOut } = useAuth();
-  const [tab, setTab] = useState<TabId>("messages");
+  const [tab, setTab] = useState<TabId>("today");
+  const space = useSpace();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const setRecord = useCallback(
+    (id: string | null) => void navigate({ to: ".", search: id ? { record: id } : {}, replace: true }),
+    [navigate],
+  );
   const [globalQuery, setGlobalQuery] = useState("");
   const [pendingConversation, setPendingConversation] = useState<string | null>(null);
   const brand = useBranding();
@@ -82,12 +105,11 @@ function Dashboard() {
   const { data: spaceCtx } = useQuery({ queryKey: ["active-space-context"], queryFn: () => spaceCtxFn() });
 
   const openConversation = useCallback((phone: string) => {
+    void navigate({ to: ".", search: {}, replace: true });
     setPendingConversation(phone);
     setGlobalQuery("");
     setTab("messages");
-  }, []);
-
-
+  }, [navigate]);
 
   if (loading) {
     return (
@@ -108,14 +130,20 @@ function Dashboard() {
   const advancedAccess = canAccessAdvanced(role, profile.permissions) && flagOn("advanced");
   const tabs = ALL_TABS.filter((t) => {
     if (t.id === "advanced") return advancedAccess;
+    // New workspace surfaces sit behind a per-Space flag (on unless switched off) for rollout and rollback.
+    if (t.id === "today") return flagOn("workspace_v2") && !!role;
+    if (t.id === "dashboard") return flagOn("workspace_v2") && (role === "super_admin" || role === "admin");
     if (t.id === "orchestration" && !flagOn("orchestration")) return false;
     return canAccessTab(role, t.id);
   });
   const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id ?? "leads";
+  const tabLabel = (t: { id: string; label: string }) =>
+    t.id === "today" ? space.t("nav.today") : t.id === "dashboard" ? space.t("nav.dashboard") : t.label;
 
 
   return (
     <DashboardNavProvider value={{ openConversation, globalQuery }}>
+    <WorkspaceHost recordId={search.record ?? null} onRecordChange={setRecord}>
     <div className="flex min-h-screen bg-background">
       {/* Sidebar */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-sidebar px-4 py-6 text-sidebar-foreground lg:flex">
@@ -143,7 +171,7 @@ function Dashboard() {
               )}
             >
               <t.icon className="h-4 w-4" />
-              {t.label}
+              {tabLabel(t)}
             </button>
           ))}
         </nav>
@@ -185,7 +213,7 @@ function Dashboard() {
               )}
             >
               <t.icon className="h-4 w-4" />
-              {t.label}
+              {tabLabel(t)}
             </button>
           ))}
           <ThemeToggle variant="icon" className="ml-auto shrink-0" />
@@ -200,9 +228,11 @@ function Dashboard() {
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
           <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
             <div>
-            <h1 className="font-display text-2xl font-bold capitalize">{activeTab}</h1>
+            <h1 className="font-display text-2xl font-bold">
+              {tabLabel(ALL_TABS.find((x) => x.id === activeTab) ?? { id: activeTab, label: activeTab })}
+            </h1>
             <p className="text-sm text-muted-foreground">
-              {brand.tagline}
+              {activeTab === "today" ? space.t("today.subtitle") : brand.tagline}
             </p>
             </div>
             {!suspended && (
@@ -226,15 +256,18 @@ function Dashboard() {
           ) : (
             <>
               {activeTab !== "settings" &&
+                activeTab !== "today" &&
+                activeTab !== "dashboard" &&
                 activeTab !== "orchestration" &&
                 activeTab !== "advanced" &&
                 activeTab !== "messages" &&
                 activeTab !== "meeting_outcomes" && <DashboardStats />}
 
               <div className="mt-6">
+                {activeTab === "today" && <TodayTab />}
+                {activeTab === "dashboard" && <FunnelDashboard />}
                 {activeTab === "leads" && <LeadsTab />}
                 {activeTab === "messages" && <MessagesTab pendingConversation={pendingConversation} onPendingHandled={() => setPendingConversation(null)} />}
-                {activeTab === "contacts" && <ContactsTab />}
                 {activeTab === "bookings" && <BookingsTab />}
                 {activeTab === "pipeline" && <PipelineTab canAdvanced={advancedAccess} />}
                 {activeTab === "meeting_outcomes" && <MeetingOutcomesTab />}
@@ -249,6 +282,7 @@ function Dashboard() {
       </main>
       <Toaster position="top-right" richColors />
     </div>
+    </WorkspaceHost>
     </DashboardNavProvider>
   );
 }

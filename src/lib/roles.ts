@@ -23,6 +23,7 @@ export const TAB_ACCESS: Record<string, AppRole[]> = {
 
 // Settings sub-sections each role may access.
 export const SETTINGS_ACCESS: Record<string, AppRole[]> = {
+  space_setup: ["super_admin", "admin"], // Space Admin: language, formats, terminology, stage rules, blueprint
   company: ["super_admin", "admin"],
   programs: ["super_admin", "admin"],
   lab: ["super_admin", "admin"],

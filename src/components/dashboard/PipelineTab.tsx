@@ -16,6 +16,7 @@ import {
   ChevronDown,
   Check,
   X,
+  PanelRightOpen,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -30,11 +31,14 @@ import {
   deletePipeline,
   savePipelineStages,
 } from "@/lib/pipelines.functions";
-import { stageLabel } from "@/lib/pipeline";
 import { useDashboardNav, matchesQuery } from "@/lib/dashboard-nav";
 import { useAuth } from "@/hooks/useAuth";
 import { LeadWorkflowManager } from "./LeadWorkflowManager";
 import { EditableLeadName } from "./EditableLeadName";
+import { useRecordActions } from "./space/actions";
+import { useSpace } from "./space/SpaceProvider";
+import { SlaBadge } from "./space/bits";
+import { fieldDisplay } from "@/lib/space/config";
 import { cn } from "@/lib/utils";
 
 interface Lead {
@@ -44,6 +48,10 @@ interface Lead {
   course_interest: string | null;
   country_interest: string | null;
   qualification_status: string;
+  owner_user_id?: string | null;
+  stage_entered_at?: string | null;
+  next_action?: string | null;
+  next_action_at?: string | null;
 }
 
 interface Offer {
@@ -117,6 +125,9 @@ export function PipelineTab({ canAdvanced = false }: { canAdvanced?: boolean }) 
   const deletePipeFn = useServerFn(deletePipeline);
   const saveStagesFn = useServerFn(savePipelineStages);
   const { openConversation, globalQuery = "" } = useDashboardNav();
+  const recordActions = useRecordActions();
+  const space = useSpace();
+  const cardFields = space.cfg.fields.filter((f) => f.showInCard);
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [overCol, setOverCol] = useState<string | null>(null);
@@ -693,6 +704,18 @@ export function PipelineTab({ canAdvanced = false }: { canAdvanced?: boolean }) 
                         )}
                         <button
                           type="button"
+                          title={space.t("a.open_record")}
+                          aria-label={space.t("a.open_record")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            recordActions.openRecord(l.id);
+                          }}
+                          className="text-muted-foreground transition-colors hover:text-primary"
+                        >
+                          <PanelRightOpen className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
                           title="Open conversation"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -706,14 +729,44 @@ export function PipelineTab({ canAdvanced = false }: { canAdvanced?: boolean }) 
                       </div>
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">{l.phone_number}</p>
-                    {(l.course_interest || l.country_interest) && (
-                      <p className="mt-2 text-xs text-foreground">
-                        {[l.course_interest, l.country_interest].filter(Boolean).join(" · ")}
+                    {(() => {
+                      // Card fields come from the Space's custom-field configuration, not fixed columns.
+                      const shown = cardFields
+                        .map((f) => fieldDisplay(space.cfg, f, l as unknown as Record<string, unknown>))
+                        .filter(Boolean);
+                      const legacy = cardFields.length === 0 ? [l.course_interest, l.country_interest].filter(Boolean) : [];
+                      const parts = shown.length ? shown : legacy;
+                      return parts.length ? <p className="mt-2 text-xs text-foreground">{parts.join(" · ")}</p> : null;
+                    })()}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <SlaBadge stage={space.stageOf(l.qualification_status)} enteredAt={l.stage_entered_at} className="text-[11px]" />
+                      <span className="truncate">{space.ownerName(l.owner_user_id)}</span>
+                    </div>
+                    {l.next_action_at && (
+                      <p
+                        className={cn(
+                          "mt-1 truncate text-[11px]",
+                          new Date(l.next_action_at).getTime() < Date.now() ? "font-semibold text-destructive" : "text-muted-foreground",
+                        )}
+                      >
+                        {l.next_action ?? space.t("f.next_action")} · {space.rel(l.next_action_at)}
                       </p>
                     )}
-                    <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {stageLabel(l.qualification_status)}
-                    </p>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <p className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {space.stepName(l.qualification_status)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          recordActions.logActivity({ leadId: l.id, name: l.lead_name ?? l.phone_number });
+                        }}
+                        className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+                      >
+                        {space.t("a.log_activity")}
+                      </button>
+                    </div>
                   </div>
                 ))}
                 {colLeads.length === 0 && (
