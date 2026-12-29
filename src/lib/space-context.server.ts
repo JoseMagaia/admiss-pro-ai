@@ -57,6 +57,10 @@ export const TENANT_TABLES = new Set<string>([
   "lead_notes",
   "ticket_queue_members",
   "waba_templates",
+  "space_settings",
+  "custom_fields",
+  "taxonomy_values",
+  "activities",
 ]);
 
 

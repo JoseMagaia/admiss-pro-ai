@@ -15,6 +15,27 @@
       "when": 1798437022051,
       "tag": "0001_campaign_waba_template",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798573667767,
+      "tag": "0002_space_config_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798573692010,
+      "tag": "0003_space_config_indexes_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798573757165,
+      "tag": "0004_activity_timeline_backfill_triggers",
+      "breakpoints": true
     }
   ]
 }

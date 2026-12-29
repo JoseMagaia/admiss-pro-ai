@@ -14,6 +14,85 @@ export type Database = {
   }
   public: {
     Tables: {
+      activities: {
+        Row: {
+          actor_id: string | null
+          actor_label: string | null
+          actor_type: string
+          backfilled: boolean
+          channel: string | null
+          created_at: string
+          disposition_code: string | null
+          event_type: string
+          id: string
+          lead_id: string | null
+          metadata: NonNullable<Json>
+          occurred_at: string
+          phone_number: string | null
+          pinned: boolean
+          source_id: string | null
+          source_table: string | null
+          space_id: string
+          summary: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id?: string | null
+          actor_label?: string | null
+          actor_type?: string
+          backfilled?: boolean
+          channel?: string | null
+          created_at?: string
+          disposition_code?: string | null
+          event_type: string
+          id?: string
+          lead_id?: string | null
+          metadata?: NonNullable<Json>
+          occurred_at?: string
+          phone_number?: string | null
+          pinned?: boolean
+          source_id?: string | null
+          source_table?: string | null
+          space_id: string
+          summary?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          actor_label?: string | null
+          actor_type?: string
+          backfilled?: boolean
+          channel?: string | null
+          created_at?: string
+          disposition_code?: string | null
+          event_type?: string
+          id?: string
+          lead_id?: string | null
+          metadata?: NonNullable<Json>
+          occurred_at?: string
+          phone_number?: string | null
+          pinned?: boolean
+          source_id?: string | null
+          source_table?: string | null
+          space_id?: string
+          summary?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "activities_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "activities_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_configuration: {
         Row: {
           created_at: string
@@ -171,6 +250,7 @@ export type Database = {
           external_booking_uid: string | null
           external_provider: string | null
           id: string
+          lead_id: string | null
           lead_name: string | null
           meeting_url: string | null
           notes: string | null
@@ -189,6 +269,7 @@ export type Database = {
           external_booking_uid?: string | null
           external_provider?: string | null
           id?: string
+          lead_id?: string | null
           lead_name?: string | null
           meeting_url?: string | null
           notes?: string | null
@@ -206,6 +287,7 @@ export type Database = {
           external_booking_uid?: string | null
           external_provider?: string | null
           id?: string
+          lead_id?: string | null
           lead_name?: string | null
           meeting_url?: string | null
           notes?: string | null
@@ -220,6 +302,13 @@ export type Database = {
             columns: ["calendar_id"]
             isOneToOne: false
             referencedRelation: "calendars"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "appointments_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
             referencedColumns: ["id"]
           },
           {
@@ -854,6 +943,90 @@ export type Database = {
           },
         ]
       }
+      custom_fields: {
+        Row: {
+          active: boolean
+          code: string
+          created_at: string
+          field_type: string
+          filterable: boolean
+          group_code: string
+          group_labels: NonNullable<Json>
+          id: string
+          labels: NonNullable<Json>
+          object: string
+          position: number
+          reportable: boolean
+          required: boolean
+          show_in_card: boolean
+          show_in_list: boolean
+          show_in_workspace: boolean
+          source_column: string | null
+          space_id: string
+          taxonomy: string | null
+          updated_at: string
+          validation: NonNullable<Json>
+          visible_roles: string[] | null
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          code: string
+          created_at?: string
+          field_type?: string
+          filterable?: boolean
+          group_code?: string
+          group_labels?: NonNullable<Json>
+          id?: string
+          labels?: NonNullable<Json>
+          object?: string
+          position?: number
+          reportable?: boolean
+          required?: boolean
+          show_in_card?: boolean
+          show_in_list?: boolean
+          show_in_workspace?: boolean
+          source_column?: string | null
+          space_id: string
+          taxonomy?: string | null
+          updated_at?: string
+          validation?: NonNullable<Json>
+          visible_roles?: string[] | null
+        }
+        Update: {
+          active?: boolean
+          code?: string
+          created_at?: string
+          field_type?: string
+          filterable?: boolean
+          group_code?: string
+          group_labels?: NonNullable<Json>
+          id?: string
+          labels?: NonNullable<Json>
+          object?: string
+          position?: number
+          reportable?: boolean
+          required?: boolean
+          show_in_card?: boolean
+          show_in_list?: boolean
+          show_in_workspace?: boolean
+          source_column?: string | null
+          space_id?: string
+          taxonomy?: string | null
+          updated_at?: string
+          validation?: NonNullable<Json>
+          visible_roles?: string[] | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "custom_fields_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dial_campaign_members: {
         Row: {
           campaign_id: string
@@ -1215,22 +1388,30 @@ export type Database = {
       leads: {
         Row: {
           academic_status: string | null
+          change_actor: string | null
           chatwoot_contact_id: string | null
           chatwoot_conversation_id: string | null
           country_interest: string | null
           course_interest: string | null
           created_at: string
+          custom_values: NonNullable<Json>
           document_received: boolean
           financial_alignment: string | null
           id: string
           lead_name: string | null
+          next_action: string | null
+          next_action_at: string | null
           notes: string | null
+          owner_user_id: string | null
           parent_confirmation: string | null
           parent_phone: string | null
           passport_status: string | null
           phone_number: string
           qualification_status: string
+          score: number | null
+          source: string | null
           space_id: string | null
+          stage_entered_at: string | null
           student_or_parent: string | null
           tags: string[]
           updated_at: string
@@ -1239,22 +1420,30 @@ export type Database = {
         ComputedFields: never
         Insert: {
           academic_status?: string | null
+          change_actor?: string | null
           chatwoot_contact_id?: string | null
           chatwoot_conversation_id?: string | null
           country_interest?: string | null
           course_interest?: string | null
           created_at?: string
+          custom_values?: NonNullable<Json>
           document_received?: boolean
           financial_alignment?: string | null
           id?: string
           lead_name?: string | null
+          next_action?: string | null
+          next_action_at?: string | null
           notes?: string | null
+          owner_user_id?: string | null
           parent_confirmation?: string | null
           parent_phone?: string | null
           passport_status?: string | null
           phone_number: string
           qualification_status?: string
+          score?: number | null
+          source?: string | null
           space_id?: string | null
+          stage_entered_at?: string | null
           student_or_parent?: string | null
           tags?: string[]
           updated_at?: string
@@ -1262,22 +1451,30 @@ export type Database = {
         }
         Update: {
           academic_status?: string | null
+          change_actor?: string | null
           chatwoot_contact_id?: string | null
           chatwoot_conversation_id?: string | null
           country_interest?: string | null
           course_interest?: string | null
           created_at?: string
+          custom_values?: NonNullable<Json>
           document_received?: boolean
           financial_alignment?: string | null
           id?: string
           lead_name?: string | null
+          next_action?: string | null
+          next_action_at?: string | null
           notes?: string | null
+          owner_user_id?: string | null
           parent_confirmation?: string | null
           parent_phone?: string | null
           passport_status?: string | null
           phone_number?: string
           qualification_status?: string
+          score?: number | null
+          source?: string | null
           space_id?: string | null
+          stage_entered_at?: string | null
           student_or_parent?: string | null
           tags?: string[]
           updated_at?: string
@@ -1295,6 +1492,7 @@ export type Database = {
       }
       meeting_outcomes: {
         Row: {
+          appointment_id: string | null
           commitment_level: string | null
           created_at: string
           follow_up_date: string | null
@@ -1306,14 +1504,17 @@ export type Database = {
           meeting_date: string
           next_action: string | null
           outcome: string
+          override_reason: string | null
           phone_number: string
           recorded_by: string | null
           space_id: string | null
           updated_at: string
+          values: NonNullable<Json>
           workflow_triggered: string | null
         }
         ComputedFields: never
         Insert: {
+          appointment_id?: string | null
           commitment_level?: string | null
           created_at?: string
           follow_up_date?: string | null
@@ -1325,13 +1526,16 @@ export type Database = {
           meeting_date?: string
           next_action?: string | null
           outcome: string
+          override_reason?: string | null
           phone_number: string
           recorded_by?: string | null
           space_id?: string | null
           updated_at?: string
+          values?: NonNullable<Json>
           workflow_triggered?: string | null
         }
         Update: {
+          appointment_id?: string | null
           commitment_level?: string | null
           created_at?: string
           follow_up_date?: string | null
@@ -1343,13 +1547,22 @@ export type Database = {
           meeting_date?: string
           next_action?: string | null
           outcome?: string
+          override_reason?: string | null
           phone_number?: string
           recorded_by?: string | null
           space_id?: string | null
           updated_at?: string
+          values?: NonNullable<Json>
           workflow_triggered?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "meeting_outcomes_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "meeting_outcomes_space_id_fkey"
             columns: ["space_id"]
@@ -1523,33 +1736,45 @@ export type Database = {
       pipeline_stages: {
         Row: {
           created_at: string
+          funnel_step: string | null
           id: string
           label: string
+          labels: NonNullable<Json>
           pipeline_id: string
           position: number
+          sla_hours: number | null
           space_id: string | null
           stage_keys: string[]
+          stage_type: string
           updated_at: string
         }
         ComputedFields: never
         Insert: {
           created_at?: string
+          funnel_step?: string | null
           id?: string
           label: string
+          labels?: NonNullable<Json>
           pipeline_id: string
           position?: number
+          sla_hours?: number | null
           space_id?: string | null
           stage_keys?: string[]
+          stage_type?: string
           updated_at?: string
         }
         Update: {
           created_at?: string
+          funnel_step?: string | null
           id?: string
           label?: string
+          labels?: NonNullable<Json>
           pipeline_id?: string
           position?: number
+          sla_hours?: number | null
           space_id?: string | null
           stage_keys?: string[]
+          stage_type?: string
           updated_at?: string
         }
         Relationships: [
@@ -2011,6 +2236,51 @@ export type Database = {
           },
         ]
       }
+      space_settings: {
+        Row: {
+          blueprint_code: string | null
+          created_at: string
+          currency: string
+          locale: string
+          rules: NonNullable<Json>
+          space_id: string
+          terminology: NonNullable<Json>
+          timezone: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          blueprint_code?: string | null
+          created_at?: string
+          currency?: string
+          locale?: string
+          rules?: NonNullable<Json>
+          space_id: string
+          terminology?: NonNullable<Json>
+          timezone?: string
+          updated_at?: string
+        }
+        Update: {
+          blueprint_code?: string | null
+          created_at?: string
+          currency?: string
+          locale?: string
+          rules?: NonNullable<Json>
+          space_id?: string
+          terminology?: NonNullable<Json>
+          timezone?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "space_settings_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: true
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       spaces: {
         Row: {
           created_at: string
@@ -2122,6 +2392,54 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "tags_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      taxonomy_values: {
+        Row: {
+          active: boolean
+          code: string
+          created_at: string
+          id: string
+          labels: NonNullable<Json>
+          meta: NonNullable<Json>
+          position: number
+          space_id: string
+          taxonomy: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          code: string
+          created_at?: string
+          id?: string
+          labels?: NonNullable<Json>
+          meta?: NonNullable<Json>
+          position?: number
+          space_id: string
+          taxonomy: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          code?: string
+          created_at?: string
+          id?: string
+          labels?: NonNullable<Json>
+          meta?: NonNullable<Json>
+          position?: number
+          space_id?: string
+          taxonomy?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "taxonomy_values_space_id_fkey"
             columns: ["space_id"]
             isOneToOne: false
             referencedRelation: "spaces"
@@ -2738,7 +3056,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      phone_key: { Args: { p: string }; Returns: string }
     }
     Enums: {
       app_role: "super_admin" | "admin" | "agent"
