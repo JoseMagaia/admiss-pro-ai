@@ -1026,59 +1026,6 @@ export const deleteHttpAction = createServerFn({ method: "POST" })
     return { ok: !error, error: error?.message ?? null };
   });
 
-/* ------------------------- PROMPT TEST LAB ----------------------- */
-
-export const testPrompt = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) =>
-    z.object({ message: z.string().min(1).max(4000), phone: z.string().max(60).optional() }).parse(d),
-  )
-  .handler(async ({ data }) => {
-    try {
-      await guard(["super_admin", "admin"]);
-    } catch (e) {
-      return { promptUsed: "", modelUsed: "", memory: null, decision: null, error: (e as Error).message };
-    }
-    const { loadAiContext, recentHistory, runInSpace } = await import("./admissions.server");
-    const { runQualification } = await import("./ai-engine.server");
-
-    const sid = await activeSpaceId();
-    const ctx = sid ? await runInSpace(sid, () => loadAiContext()) : await loadAiContext();
-    const phone = data.phone?.trim() || "test-lab";
-    const db = await scopedDb();
-    const { data: existingLead } = await db.from("leads").select("*").eq("phone_number", phone).maybeSingle();
-
-    const lead = existingLead ?? {
-      phone_number: phone,
-      qualification_status: "NEW_LEAD",
-    };
-    const history =
-      phone === "test-lab"
-        ? []
-        : sid
-          ? await runInSpace(sid, () => recentHistory(phone))
-          : await recentHistory(phone);
-
-    const { decision, promptUsed, modelUsed, error } = await runQualification({
-      lead,
-      history,
-      userMessage: data.message,
-      systemPrompt: ctx.systemPrompt,
-      model: ctx.model,
-      temperature: ctx.temperature,
-      variables: ctx.variables,
-      settings: ctx.settings,
-      provider: ctx.provider,
-    });
-
-    return {
-      promptUsed,
-      modelUsed,
-      memory: lead,
-      decision,
-      error: error ?? null,
-    };
-  });
-
 /* --------------------------- DASHBOARD STATS --------------------- */
 
 export const getDashboardStats = createServerFn({ method: "POST" })

@@ -604,7 +604,7 @@ async function upsertLeadBooking(
 
 // Parse an optional [[BOOKING: <iso> | <status>]] directive out of a responder
 // agent's reply. Returns the cleaned message plus any captured booking details.
-function extractBookingDirective(text: string): { date: string | null; status: string; clean: string } {
+export function extractBookingDirective(text: string): { date: string | null; status: string; clean: string } {
   const re = /\[\[\s*BOOKING:\s*([^\]|]+?)\s*(?:\|\s*([a-zA-Z]+)\s*)?\]\]/i;
   const m = text.match(re);
   if (!m) return { date: null, status: "pending", clean: text };
@@ -2211,7 +2211,7 @@ export async function processScheduledMessages(): Promise<{ processed: number }>
   return { processed };
 }
 
-function stageBeyondAi(stage?: string | null): boolean {
+export function stageBeyondAi(stage?: string | null): boolean {
   const beyond = [
     "BOOKING_CONFIRMATION_CALL",
     "SPECIALIST_CONSULTATION",
@@ -2775,7 +2775,7 @@ async function executeWorkflowStep(
 
 
 // Build the effective AI context for a responder agent (provider, variables, model).
-async function loadResponderContext(agent: Record<string, unknown>): Promise<AiContext> {
+export async function loadResponderContext(agent: Record<string, unknown>): Promise<AiContext> {
   const base = await loadAiContext();
   const db = await admin();
 

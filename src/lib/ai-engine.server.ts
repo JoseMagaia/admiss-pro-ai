@@ -531,6 +531,8 @@ export interface RunResponderResult {
   reply: string;
   modelUsed: string;
   error?: string;
+  /** Full instructions sent to the model (shown in the Prompt Lab). */
+  promptUsed?: string;
 }
 
 function buildResponderPrompt(args: {
@@ -620,8 +622,8 @@ export async function runResponderAgent(args: RunResponderArgs): Promise<RunResp
   // Prioritized provider fallback rotation.
   if (useChain) {
     const outcome = await runChatChain(chain!, temperature, prompt, args.userMessage);
-    if (!outcome.result.ok) return { reply: "", modelUsed: outcome.modelUsed, error: outcome.result.error ?? "All AI providers failed" };
-    return { reply: outcome.result.content.trim(), modelUsed: outcome.modelUsed };
+    if (!outcome.result.ok) return { reply: "", modelUsed: outcome.modelUsed, error: outcome.result.error ?? "All AI providers failed", promptUsed: prompt };
+    return { reply: outcome.result.content.trim(), modelUsed: outcome.modelUsed, promptUsed: prompt };
   }
 
 
@@ -631,22 +633,22 @@ export async function runResponderAgent(args: RunResponderArgs): Promise<RunResp
       const customModel = provider?.custom_model?.trim();
       const baseUrl = provider?.custom_base_url?.trim();
       const providerName = (provider?.custom_provider ?? "").toLowerCase();
-      if (!key) return { reply: "", modelUsed, error: "Responder agent is missing an API key." };
-      if (!customModel) return { reply: "", modelUsed, error: "Responder agent is missing a model." };
+      if (!key) return { reply: "", modelUsed, error: "Responder agent is missing an API key.", promptUsed: prompt };
+      if (!customModel) return { reply: "", modelUsed, error: "Responder agent is missing a model.", promptUsed: prompt };
       modelUsed = customModel;
       if (providerName === "anthropic") {
         result = await callAnthropic(baseUrl || "https://api.anthropic.com", key, customModel, temperature, prompt, args.userMessage);
       } else {
-        if (!baseUrl) return { reply: "", modelUsed, error: "Responder agent is missing a base URL." };
+        if (!baseUrl) return { reply: "", modelUsed, error: "Responder agent is missing a base URL.", promptUsed: prompt };
         result = await callOpenAiCompatible(baseUrl, key, customModel, temperature, prompt, args.userMessage);
       }
     } else {
       result = await callBuiltIn(args.model, temperature, prompt, args.userMessage);
     }
   } catch (e) {
-    return { reply: "", modelUsed, error: e instanceof Error ? e.message : "Unknown AI error" };
+    return { reply: "", modelUsed, error: e instanceof Error ? e.message : "Unknown AI error", promptUsed: prompt };
   }
 
-  if (!result.ok) return { reply: "", modelUsed, error: result.error ?? "AI request failed" };
-  return { reply: result.content.trim(), modelUsed };
+  if (!result.ok) return { reply: "", modelUsed, error: result.error ?? "AI request failed", promptUsed: prompt };
+  return { reply: result.content.trim(), modelUsed, promptUsed: prompt };
 }
