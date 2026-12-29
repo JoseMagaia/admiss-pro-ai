@@ -29,10 +29,19 @@ export function plain(o: unknown): Row {
 /** Find the lead matching a phone number, ignoring formatting differences. */
 export async function findLead(phone: string): Promise<Record<string, unknown> | null> {
   const db = await scopedDb();
-  const { data } = await db.from("leads").select("*").limit(1000);
-  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  // Exact match first, then a search on the last digits. (This used to scan only the first
+  // 1,000 records, so the panel stayed empty for most records in a large Space.)
+  const exact = await db.from("leads").select("*").eq("phone_number", phone).limit(1).maybeSingle();
+  if (exact.data) return exact.data as Record<string, unknown>;
   const target = digits(phone);
-  return rows.find((l) => digits(String(l.phone_number ?? "")) === target) ?? null;
+  if (target.length < 7) return null;
+  const { data } = await db.from("leads").select("*").ilike("phone_number", `%${target.slice(-7)}`).limit(50);
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  return (
+    rows.find((l) => digits(String(l.phone_number ?? "")) === target) ??
+    rows.find((l) => digits(String(l.phone_number ?? "")).slice(-9) === target.slice(-9)) ??
+    null
+  );
 }
 
 /** Gather lead info, notes and a merged activity timeline for one conversation. */
@@ -42,7 +51,9 @@ export async function buildLeadPanel(phone: string) {
   const leadId = (lead?.id as string | undefined) ?? null;
 
   const [notesRes, ticketsRes, apptRes, outcomesRes, enrollRes] = await Promise.all([
-    db.from("lead_notes").select("*").order("created_at", { ascending: false }).limit(200),
+    leadId
+      ? db.from("lead_notes").select("*").or(`lead_id.eq.${leadId},phone_number.eq."${phone.replace(/"/g, "")}"`).order("created_at", { ascending: false }).limit(200)
+      : db.from("lead_notes").select("*").eq("phone_number", phone).order("created_at", { ascending: false }).limit(200),
     db.from("tickets").select("*").eq("phone_number", phone).limit(50),
     db.from("appointments").select("*").eq("phone_number", phone).limit(50),
     db.from("meeting_outcomes").select("*").eq("phone_number", phone).limit(50),

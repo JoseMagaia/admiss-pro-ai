@@ -617,6 +617,8 @@ export async function applyDecision(lead: LeadRecord, decision: QualificationDec
   const update: Record<string, unknown> = {
     ...decision.updates,
     qualification_status: decision.qualification_status,
+    // Lets the timeline show the AI (not "System") as the author of this stage change.
+    change_actor: "ai|AI agent",
   };
 
   const { data: updated } = await db

@@ -77,7 +77,25 @@ export const listLeadHistories = createServerFn({ method: "POST" })
       .in("phone_number", data.phones)
       .order("created_at", { ascending: false })
       .limit(5000);
-    return { notes: (rows ?? []) as N[] };
+    // Calls logged from the new "Log activity" action live in the timeline, not in lead_notes:
+    // add them in the same shape so touchpoint counts stay complete.
+    const { data: acts } = await db
+      .from("activities")
+      .select("id, phone_number, event_type, disposition_code, summary, actor_label, occurred_at, source_table")
+      .in("event_type", ["call_attempted", "call_completed"])
+      .in("phone_number", data.phones)
+      .is("source_table", null)
+      .order("occurred_at", { ascending: false })
+      .limit(5000);
+    const extra: N[] = ((acts ?? []) as Array<Record<string, string | null>>).map((a) => ({
+      id: String(a["id"]),
+      phone_number: a["phone_number"] ?? null,
+      body: `${TP} ${(a["disposition_code"] ?? "call").replace(/_/g, " ")}${a["summary"] ? ` — ${a["summary"]}` : ""}`,
+      author_label: a["actor_label"] ?? null,
+      created_at: String(a["occurred_at"]),
+    }));
+    const all = [...((rows ?? []) as N[]), ...extra].sort((x, y) => (x.created_at < y.created_at ? 1 : -1));
+    return { notes: all };
   });
 
 export const logTouchpoint = createServerFn({ method: "POST" })

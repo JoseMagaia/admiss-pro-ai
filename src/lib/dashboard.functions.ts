@@ -7,22 +7,45 @@ import { spaceCtx, scopedDb, activeSpaceId, guard, isAuthed, ANY_ROLE } from "@/
 /* ----------------------------- LEADS ----------------------------- */
 
 export const listLeads = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { leads: [], error: "Unauthorized" };
+  if (!(await isAuthed())) return { leads: [], total: 0, error: "Unauthorized" };
   const db = await scopedDb();
-  const { data, error } = await db.from("leads").select("*").order("updated_at", { ascending: false }).limit(1000);
-  if (error) return { leads: [], error: error.message };
-  return { leads: data ?? [], error: null };
+  const { data, error, count } = await db
+    .from("leads")
+    .select("*", { count: "exact" })
+    .order("updated_at", { ascending: false })
+    .limit(1000);
+  if (error) return { leads: [], total: 0, error: error.message };
+  // `total` lets the screens say when more records exist than the 1,000 most recent shown.
+  return { leads: data ?? [], total: count ?? (data ?? []).length, error: null };
 });
 
 export const updateLeadStage = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), stage: z.string().min(1) }).parse(d))
   .handler(async ({ data }) => {
+    let me;
     try {
-      await guard(ANY_ROLE);
+      me = await guard(ANY_ROLE);
     } catch (e) {
       return { ok: false, error: (e as Error).message };
     }
     const db = await scopedDb();
+    // Space rule: a record cannot leave an appointment stage while an outcome is still due.
+    const ctx = await spaceCtx();
+    if (ctx) {
+      const { loadSpaceConfig } = await import("./space/config.server");
+      const { stageExitBlocked, actorTag } = await import("./space/workspace.server");
+      const { translate } = await import("./space/i18n");
+      const cfg = await loadSpaceConfig(db, ctx, me.userId);
+      const { data: lead } = await db.from("leads").select("id, qualification_status").eq("id", data.id).maybeSingle();
+      if (lead && (await stageExitBlocked(db, cfg, lead as { id: string; qualification_status: string | null }, data.stage))) {
+        return { ok: false, error: translate(cfg.locale, cfg.terminology[cfg.locale], "out.blocked") };
+      }
+      const { error } = await db
+        .from("leads")
+        .update({ qualification_status: data.stage, change_actor: actorTag(me) } as never)
+        .eq("id", data.id);
+      return { ok: !error, error: error?.message ?? null };
+    }
     const { error } = await db.from("leads").update({ qualification_status: data.stage } as never).eq("id", data.id);
     return { ok: !error, error: error?.message ?? null };
   });
@@ -1027,37 +1050,44 @@ export const getDashboardStats = createServerFn({ method: "POST" })
     z.object({ from: z.string().nullable().optional(), to: z.string().nullable().optional() }).parse(d ?? {}),
   )
   .handler(async ({ data }) => {
-  if (!(await isAuthed())) return { leads: 0, qualified: 0, bookings: 0, messages: 0, onboarding: 0, disqualified: 0 };
+  const zero = { leads: 0, qualified: 0, bookings: 0, messages: 0, onboarding: 0, disqualified: 0 };
+  if (!(await isAuthed())) return zero;
   const db = await scopedDb();
+  // Definitions follow the Space's stage configuration instead of fixed stage names:
+  //   qualified  = records now at the "qualified" funnel step or further (not lost)
+  //   bookings   = appointments that are not cleared (same rows as the Bookings list)
+  //   onboarding = records in a stage of type "won"; disqualified = stage of type "lost"
+  const { loadStages } = await import("./space/config.server");
+  const { stepOrder } = await import("./space/config");
+  const stages = await loadStages(db);
+  const keysOf = (pred: (s: (typeof stages)[number]) => boolean) => stages.filter(pred).flatMap((s) => s.keys);
+  const qualifiedKeys = keysOf((s) => s.type !== "lost" && stepOrder(s.funnelStep) >= stepOrder("qualified"));
+  const wonKeys = keysOf((s) => s.type === "won");
+  const lostKeys = keysOf((s) => s.type === "lost");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const q = (table: "leads" | "appointments" | "whatsapp_messages") => {
+  const q = (table: "leads" | "appointments" | "whatsapp_messages"): any => {
     let x = db.from(table).select("*", { count: "exact", head: true });
-    if (data.from) x = x.gte("created_at", data.from);
-    if (data.to) x = x.lte("created_at", data.to);
+    const col = table === "whatsapp_messages" ? "received_at" : "created_at";
+    if (data.from) x = x.gte(col, data.from);
+    if (data.to) x = x.lte(col, data.to);
     return x;
   };
-  const [
-    { count: leadsCount },
-    { count: qualifiedCount },
-    { count: bookingsCount },
-    { count: msgCount },
-    { count: onboardingCount },
-    { count: disqualifiedCount },
-  ] = await Promise.all([
+  const inKeys = async (keys: string[]) => (keys.length ? ((await q("leads").in("qualification_status", keys)).count ?? 0) : 0);
+  const [leadsRes, qualified, bookingsRes, msgRes, onboarding, disqualified] = await Promise.all([
     q("leads"),
-    q("leads").in("qualification_status", ["QUALIFIED", "BOOKING_REQUEST_CREATED"]),
-    q("appointments"),
+    inKeys(qualifiedKeys),
+    q("appointments").neq("status", "archived"),
     q("whatsapp_messages"),
-    q("leads").eq("qualification_status", "ONBOARDING"),
-    q("leads").eq("qualification_status", "DISQUALIFIED"),
+    inKeys(wonKeys),
+    inKeys(lostKeys),
   ]);
   return {
-    leads: leadsCount ?? 0,
-    qualified: qualifiedCount ?? 0,
-    bookings: bookingsCount ?? 0,
-    messages: msgCount ?? 0,
-    onboarding: onboardingCount ?? 0,
-    disqualified: disqualifiedCount ?? 0,
+    leads: leadsRes.count ?? 0,
+    qualified,
+    bookings: bookingsRes.count ?? 0,
+    messages: msgRes.count ?? 0,
+    onboarding,
+    disqualified,
   };
 });
 

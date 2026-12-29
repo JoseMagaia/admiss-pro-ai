@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { spaceCtx, scopedDb, guard, ANY_ROLE } from "@/lib/dashboard-helpers";
+import { spaceCtx, scopedDb, guard } from "@/lib/dashboard-helpers";
 import type { SpaceConfig } from "./config";
 import type { QueueRow } from "./workspace.server";
 
@@ -394,5 +394,3 @@ export const applySpaceBlueprint = createServerFn({ method: "POST" })
     await W.audit(s.db, me, "blueprint_applied", "space", s.cfg.spaceId, { blueprint: bp.code, ...res });
     return { ok: true, error: null };
   });
-
-export const _roles = ANY_ROLE;
