@@ -1,6 +1,7 @@
 // Cal.com (API v2) integration: availability lookup + real bookings so the AI
 // can agree a time with a lead and confirm it without a human in the loop.
 // Server-only: the API key never leaves this module.
+import { DEFAULT_TIMEZONE } from "./space/config";
 
 const CAL_BASE = "https://api.cal.com/v2";
 
@@ -26,14 +27,17 @@ export interface CalcomSlot {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-/** Read the space's Cal.com configuration from education_settings. */
+/** Read the Space's Cal.com configuration; Space setup owns the timezone. */
 export async function loadCalcomConfig(db: any): Promise<CalcomConfig | null> {
   try {
-    const { data } = await db
-      .from("education_settings")
-      .select("calcom_enabled, calcom_api_key, calcom_event_type_id, calcom_timezone, calcom_notify_queue_id, calcom_booking_url, calcom_webhook_secret")
-      .limit(1)
-      .maybeSingle();
+    const [{ data }, { data: spaceSettings }] = await Promise.all([
+      db
+        .from("education_settings")
+        .select("calcom_enabled, calcom_api_key, calcom_event_type_id, calcom_timezone, calcom_notify_queue_id, calcom_booking_url, calcom_webhook_secret")
+        .limit(1)
+        .maybeSingle(),
+      db.from("space_settings").select("timezone").maybeSingle(),
+    ]);
     if (!data) return null;
     const eventTypeId = Number(data.calcom_event_type_id ?? 0);
     if (!data.calcom_enabled || !data.calcom_api_key || !eventTypeId) return null;
@@ -41,7 +45,8 @@ export async function loadCalcomConfig(db: any): Promise<CalcomConfig | null> {
       enabled: true,
       apiKey: String(data.calcom_api_key),
       eventTypeId,
-      timezone: data.calcom_timezone || "UTC",
+      // Space setup is authoritative; the Cal.com column is only a legacy fallback.
+      timezone: spaceSettings?.timezone || data.calcom_timezone || DEFAULT_TIMEZONE,
       notifyQueueId: data.calcom_notify_queue_id ?? null,
       bookingUrl: data.calcom_booking_url ?? null,
       webhookSecret: data.calcom_webhook_secret ?? null,
@@ -180,7 +185,7 @@ export async function createCalcomBooking(
     ok: true,
     uid: d.uid ?? null,
     status: (d.status as string) ?? "accepted",
-    meetingUrl: d.meetingUrl ?? d.location ?? null,
+    meetingUrl: calcomMeetingUrl(d),
   };
 }
 
@@ -195,18 +200,44 @@ export async function cancelCalcomBooking(cfg: CalcomConfig, uid: string, reason
   return res.ok;
 }
 
-/** Read one booking back from Cal.com. */
-export async function getCalcomBookingStatus(cfg: CalcomConfig, uid: string): Promise<string | null> {
+async function readCalcomBooking(cfg: CalcomConfig, uid: string): Promise<any | null> {
   const res = await fetch(`${CAL_BASE}/bookings/${encodeURIComponent(uid)}`, { headers: headers(cfg.apiKey, "2026-02-25") });
   if (!res.ok) {
     console.error(`Cal.com booking read failed [${res.status}]: ${await res.text()}`);
     return null;
   }
   try {
-    const body = (await res.json()) as { data?: { status?: string } };
-    return typeof body?.data?.status === "string" ? body.data.status : null;
+    return (await res.json())?.data ?? null;
   } catch {
     return null;
+  }
+}
+
+/** Read one booking back from Cal.com. */
+export async function getCalcomBookingStatus(cfg: CalcomConfig, uid: string): Promise<string | null> {
+  const data = await readCalcomBooking(cfg, uid);
+  return typeof data?.status === "string" ? data.status : null;
+}
+
+/** Full booking details, including a conferencing link once Cal.com has generated it. */
+export async function getCalcomBooking(cfg: CalcomConfig, uid: string): Promise<NormalizedBooking | null> {
+  const data = await readCalcomBooking(cfg, uid);
+  return data ? normalizeCalcomBooking(data) : null;
+}
+
+/**
+ * Cal.com creates accepted bookings before the conferencing link is always ready.
+ * Poll only accepted bookings; pending ones get their link after host confirmation/payment.
+ */
+export async function waitForCalcomMeetingUrl(cfg: CalcomConfig, uid: string, timeoutMs = 30_000): Promise<string | null> {
+  const started = Date.now();
+  for (;;) {
+    const booking = await getCalcomBooking(cfg, uid);
+    if (!booking || booking.status !== "confirmed") return null;
+    if (booking.meetingUrl) return booking.meetingUrl;
+    const remaining = timeoutMs - (Date.now() - started);
+    if (remaining <= 0) return null;
+    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(2500, remaining)));
   }
 }
 
@@ -262,7 +293,28 @@ export interface NormalizedBooking {
   createdByAssistant: boolean;
 }
 
-const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+function str(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v.trim() : null;
+}
+
+function calcomMeetingUrl(raw: any): string | null {
+  const url = (v: unknown): string | null => {
+    const text = str(v);
+    return text && /^https?:\/\//i.test(text) ? text : null;
+  };
+  const meta = raw?.metadata ?? {};
+  const references = Array.isArray(raw?.references) ? raw.references : [];
+  const referenceUrl = references.map((r: any) => url(r?.meetingUrl) ?? url(r?.url)).find(Boolean) ?? null;
+  return (
+    url(raw?.meetingUrl) ??
+    url(raw?.videoCallUrl) ??
+    url(meta?.videoCallUrl) ??
+    url(raw?.videoCallData?.url) ??
+    url(raw?.conferencingData?.url) ??
+    referenceUrl ??
+    url(raw?.location)
+  );
+}
 
 function mapStatus(raw: unknown, cancelledEvent = false): NormalizedBooking["status"] {
   const s = String(raw ?? "").toLowerCase();
@@ -291,7 +343,6 @@ export function normalizeCalcomBooking(raw: any, opts: { cancelled?: boolean } =
   const endMs = end ? Date.parse(end) : NaN;
   const duration = Number(raw.duration ?? raw.length);
   const meta = raw.metadata ?? {};
-  const location = str(raw.location);
   return {
     uid,
     start: Number.isNaN(startMs) ? null : new Date(startMs).toISOString(),
@@ -308,8 +359,7 @@ export function normalizeCalcomBooking(raw: any, opts: { cancelled?: boolean } =
       return e && !e.endsWith("@no-reply.invalid") ? e : null;
     })(),
     phone: str(attendee.phoneNumber) ?? resp("attendeePhoneNumber") ?? resp("phone") ?? str(meta.phone),
-    meetingUrl:
-      str(raw.meetingUrl) ?? str(meta.videoCallUrl) ?? str(raw.videoCallData?.url) ?? (location && /^https?:\/\//i.test(location) ? location : null),
+    meetingUrl: calcomMeetingUrl(raw),
     title: str(raw.title),
     rescheduledFromUid: str(raw.rescheduledFromUid) ?? str(raw.rescheduleUid) ?? str(raw.fromReschedule),
     createdByAssistant: meta.source === "ai-agent",

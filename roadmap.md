@@ -45,6 +45,7 @@ Hierarchy: Platform -> Space (tenant) -> Channel/Inbox (`chatwoot_workspaces`, s
 - [x] Settings: public booking link, webhook address + signing secret, "Sync bookings now"
 - [x] Bookings tab keeps its name; Day / Week / Month / List views, source filter, meeting link
 - [x] In-chat booking: the qualification agent offers live free times, books the agreed time on Cal.com through the API (no link), writes its message from the real result, and the lead moves to the scheduled-meeting stage; a booking made directly on Cal.com does the same through the webhook. Checked in Prompt Lab against the live calendar (read-only).
+- [x] Booking confirmations include the real Google Meet/meeting link returned by Cal.com (including a short read-back when Cal.com generates it after creation); Space and booking timezone defaults to GMT+2 (`Africa/Maputo`) unless Space setup defines another.
 - [ ] Waiting on the user: one real booking from a WhatsApp chat (creates the Cal.com event and emails) and one booking on the Cal.com page (webhook) have not been exercised; confirm the webhook is registered in Cal.com with the published address.
 
 ## Known limitations

@@ -2,7 +2,7 @@
 // Every query goes through the Space-scoped client, so one Space can never read another's setup.
 import { asLocale } from "./i18n";
 import { GENERIC_TAX, type Blueprint } from "./blueprints";
-import type { FieldDef, SpaceConfig, SpaceRules, StageDef, StageType, TaxValue, TeamMember } from "./config";
+import { DEFAULT_TIMEZONE, type FieldDef, type SpaceConfig, type SpaceRules, type StageDef, type StageType, type TaxValue, type TeamMember } from "./config";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Db = any;
@@ -94,7 +94,7 @@ export async function loadSpaceConfig(
     spaceName: (spaceRes.data as { name?: string } | null)?.name ?? "",
     blueprint: st["blueprint_code"] ?? null,
     locale: asLocale(st["locale"]),
-    timezone: st["timezone"] || "UTC",
+    timezone: st["timezone"] || DEFAULT_TIMEZONE,
     currency: st["currency"] || "USD",
     terminology: asObj(st["terminology"]),
     rules: asObj(st["rules"]) as SpaceRules,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  bookingReplyWithMeetingLink,
   bookingResultText,
   candidateStarts,
   cleanEmail,
@@ -79,6 +80,13 @@ describe("what the assistant is told after booking", () => {
     expect(text).toContain("BOOKED");
     expect(text).toContain("Saturday 2026-06-20 at 15:00 (Africa/Maputo time)");
     expect(text).toContain("ana@example.com");
+  });
+
+  it("puts the real Google Meet link in the lead's confirmation", () => {
+    const outcome = { ...base, kind: "booked" as const, email: "ana@example.com", meetingUrl: "https://meet.google.com/abc-defg-hij" };
+    expect(bookingReplyWithMeetingLink("Your meeting is booked.", outcome)).toBe("Your meeting is booked.\n\nGoogle Meet: https://meet.google.com/abc-defg-hij");
+    expect(bookingReplyWithMeetingLink("Booked: https://meet.google.com/abc-defg-hij", outcome)).toBe("Booked: https://meet.google.com/abc-defg-hij");
+    expect(bookingReplyWithMeetingLink("Booked", { ...base, kind: "booked", email: null })).toBe("Booked");
   });
 
   it("never lets a failed or taken time be presented as booked", () => {

@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { getCalcomSettings, saveCalcomSettings, testCalcomConnection, listCalcomSlots, syncCalcomBookings, runCalcomLiveTest } from "@/lib/calcom.functions";
 import { listQueues } from "@/lib/tickets.functions";
+import { DEFAULT_TIMEZONE } from "@/lib/space/config";
 
 /** Super-admin only: connect Cal.com so the AI can book and confirm meetings. */
 export function CalcomSettings() {
@@ -26,7 +27,7 @@ export function CalcomSettings() {
   const [enabled, setEnabled] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [eventTypeId, setEventTypeId] = useState("");
-  const [timezone, setTimezone] = useState("UTC");
+  const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
   const [queueId, setQueueId] = useState("");
   const [bookingUrl, setBookingUrl] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
@@ -39,7 +40,7 @@ export function CalcomSettings() {
     if (!s) return;
     setEnabled(s.enabled);
     setEventTypeId(s.event_type_id ?? "");
-    setTimezone(s.timezone ?? "UTC");
+    setTimezone(s.timezone || DEFAULT_TIMEZONE);
     setQueueId(s.notify_queue_id ?? "");
     setBookingUrl(s.booking_url ?? "");
   }, [s]);
@@ -51,7 +52,7 @@ export function CalcomSettings() {
           enabled,
           api_key: apiKey || undefined,
           event_type_id: eventTypeId || null,
-          timezone: timezone || "UTC",
+          timezone: timezone || DEFAULT_TIMEZONE,
           notify_queue_id: queueId || null,
           booking_url: bookingUrl.trim() || null,
           ...(webhookSecret.trim() ? { webhook_secret: webhookSecret.trim() } : {}),
@@ -116,7 +117,8 @@ export function CalcomSettings() {
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
           When this is on, the assistant offers only times that are genuinely free on Cal.com, books the meeting itself
-          and then hands the conversation to your team with a notification.
+          and then hands the conversation to your team with a notification. The chat confirmation includes the meeting link.
+          For a Google Meet link, set the event type's location to Google Meet in Cal.com.
         </p>
 
         <div className="mt-5 flex items-center justify-between rounded-xl border p-4">
@@ -149,8 +151,9 @@ export function CalcomSettings() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="cal-tz">Time zone</Label>
-            <Input id="cal-tz" value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="Europe/Lisbon" />
+            <Label htmlFor="cal-tz">Time zone (from Space setup)</Label>
+            <Input id="cal-tz" value={timezone} readOnly />
+            <p className="text-xs text-muted-foreground">Default is GMT+2 (Africa/Maputo). Change it in Settings → Space setup.</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="cal-queue">Notify this team queue</Label>

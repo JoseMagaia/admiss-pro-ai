@@ -1,6 +1,7 @@
 // In-chat booking rules shared by the live assistant, the Cal.com webhook and the Prompt Lab.
 // Pure and client-safe: no database, no network.
 import { zonedToUtc } from "./calendar-slots";
+import { DEFAULT_TIMEZONE } from "./space/config";
 
 export interface FreeSlot {
   /** ISO start instant (UTC). */
@@ -157,7 +158,7 @@ export function bookingPromptContext(avail: BookingAvailability, knownEmail: str
 
 /** What the assistant is told after the system tried to book, so its message states only what really happened. */
 export function bookingResultText(o: BookingOutcome): string | null {
-  const tz = o.timezone ?? "UTC";
+  const tz = o.timezone ?? DEFAULT_TIMEZONE;
   const when = o.whenIso ? `${formatInZone(o.whenIso, tz)} (${tz} time)` : "the requested time";
   if (o.kind === "booked" || o.kind === "rescheduled") {
     const verb = o.kind === "booked" ? "BOOKED" : "MOVED";
@@ -170,9 +171,12 @@ export function bookingResultText(o: BookingOutcome): string | null {
     return [
       `${verb}: the meeting now exists in the calendar for ${when}.`,
       mail,
-      o.meetingUrl ? `Meeting link: ${o.meetingUrl}` : "",
+      o.meetingUrl
+        ? `Meeting link: ${o.meetingUrl}
+Your reply MUST include this exact meeting link for the lead, on its own line.`
+        : "No meeting link was returned by the calendar. Do not invent one; tell the lead the team will send the joining details.",
       "The team has been notified and the lead is now in the scheduled-meeting stage.",
-      "Tell the lead the date and time (naming the time zone), where the details are going, and the single next step. Do not ask them to book anything.",
+      "Tell the lead the date and time (naming the time zone), where the details are going, and the single next step. Include the meeting link when one is provided. Do not ask them to book anything.",
     ]
       .filter(Boolean)
       .join("\n");
@@ -191,6 +195,16 @@ export function bookingResultText(o: BookingOutcome): string | null {
     return `NOT BOOKED: the calendar could not create the meeting for ${when}. The request was passed to the team. Tell the lead the team will confirm the time shortly. Do not say it is booked.`;
   }
   return null;
+}
+
+
+/** Guarantee the outgoing confirmation carries the real calendar link, even if the model omits it. */
+export function bookingReplyWithMeetingLink(reply: string, outcome: BookingOutcome | null): string {
+  if (!outcome || (outcome.kind !== "booked" && outcome.kind !== "rescheduled") || !outcome.meetingUrl) return reply;
+  if (reply.includes(outcome.meetingUrl)) return reply;
+  const label = outcome.meetingUrl.includes("meet.google.com") ? "Google Meet" : "Meeting link";
+  const text = reply.trim();
+  return `${text}${text ? "\n\n" : ""}${label}: ${outcome.meetingUrl}`;
 }
 
 export interface StageRow {

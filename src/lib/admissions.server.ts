@@ -10,6 +10,7 @@ import {
 import { addDays, computeSlots, dateKeyInZone, isSlotAvailable } from "./calendar-slots";
 import {
   bookingPromptContext,
+  bookingReplyWithMeetingLink,
   bookingResultText,
   candidateStarts,
   cleanEmail,
@@ -29,6 +30,7 @@ import {
   type SlotValues,
   type TplComponent,
 } from "./waba-template-vars";
+import { DEFAULT_TIMEZONE } from "./space/config";
 
 
 type AdminClient = Awaited<
@@ -389,7 +391,7 @@ export async function loadBookingAvailability(db: any, perDay = 4, maxDays = 5):
   }
   const { calendar, rules, exceptions, busy } = await loadBookingCalendar(db);
   if (!calendar) return null;
-  const timezone = calendar.timezone || "UTC";
+  const timezone = calendar.timezone || DEFAULT_TIMEZONE;
   const today = dateKeyInZone(new Date(), timezone);
   const all = computeSlots({ calendar, rules, exceptions, busy, fromDate: today, toDate: addDays(today, 14), maxSlots: 1000 });
   return { source: "calendar", timezone, slots: spreadSlots(all as FreeSlot[], perDay, maxDays) };
@@ -437,9 +439,9 @@ async function resolveBookingTime(
   }
   const { calendar, rules, exceptions, busy } = await loadBookingCalendar(db);
   if (!calendar) {
-    return { provider: null, timezone: "UTC", iso: candidateStarts(rawDate, "UTC")[0] ?? null, free: false, calcom: null, calendarId: null, durationMinutes: 30 };
+    return { provider: null, timezone: DEFAULT_TIMEZONE, iso: candidateStarts(rawDate, DEFAULT_TIMEZONE)[0] ?? null, free: false, calcom: null, calendarId: null, durationMinutes: 30 };
   }
-  const timezone = calendar.timezone || "UTC";
+  const timezone = calendar.timezone || DEFAULT_TIMEZONE;
   const candidates = candidateStarts(rawDate, timezone);
   const hit = candidates.find((when) => isSlotAvailable({ calendar, rules, exceptions, busy, when }));
   return {
@@ -639,7 +641,7 @@ async function upsertLeadBooking(
   let kind: BookingOutcome["kind"] = "booked";
 
   if (r.provider === "calcom" && r.calcom) {
-    const { createCalcomBooking, rescheduleCalcomBooking } = await import("./calcom.server");
+    const { createCalcomBooking, rescheduleCalcomBooking, waitForCalcomMeetingUrl } = await import("./calcom.server");
     if (existing?.external_booking_uid && existing.status !== "cancelled") {
       const moved = await rescheduleCalcomBooking(r.calcom, existing.external_booking_uid, r.iso);
       if (!moved.ok) {
@@ -663,6 +665,7 @@ async function upsertLeadBooking(
       uid = booking.uid ?? null;
       meetingUrl = booking.meetingUrl ?? null;
     }
+    if (uid && !meetingUrl) meetingUrl = await waitForCalcomMeetingUrl(r.calcom, uid);
   }
 
   await save({
@@ -1989,6 +1992,7 @@ export async function processInboundMessage(params: {
     const second = await runQualification({ ...engineArgs, lead: updatedLead, bookingResult });
     if (!second.error && second.decision.reply.trim()) decision.reply = second.decision.reply;
   }
+  decision.reply = bookingReplyWithMeetingLink(decision.reply, applied.booking);
 
   // Mark inbound message processed.
   await db
@@ -3041,9 +3045,10 @@ async function tryWorkflowResponder(params: {
 
     // Responder agents may capture a booking time via a hidden directive.
     const booking = extractBookingDirective(reply);
-    const cleanReply = booking.clean || reply;
+    let cleanReply = booking.clean || reply;
+    let bookingOutcome: BookingOutcome | null = null;
     if (booking.date) {
-      await upsertLeadBooking(db, {
+      bookingOutcome = await upsertLeadBooking(db, {
         phone: params.phone,
         leadName: params.lead.lead_name ?? null,
         leadId: (params.lead as { id?: string }).id ?? null,
@@ -3053,6 +3058,7 @@ async function tryWorkflowResponder(params: {
         notes: "Set by AI responder agent.",
       });
     }
+    cleanReply = bookingReplyWithMeetingLink(cleanReply, bookingOutcome);
 
     // Send first so the provider message id + delivery status are captured.
     const agentSent = await sendWorkspaceMessage({

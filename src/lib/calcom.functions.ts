@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { scopedDb, guard, activeSpaceId } from "./dashboard-helpers";
+import { DEFAULT_TIMEZONE } from "./space/config";
 
 /** Cal.com settings for the active space. The API key is never returned. */
 export const getCalcomSettings = createServerFn({ method: "GET" }).handler(async () => {
@@ -10,11 +11,14 @@ export const getCalcomSettings = createServerFn({ method: "GET" }).handler(async
     return { settings: null, error: (e as Error).message };
   }
   const db = await scopedDb();
-  const { data } = await db
-    .from("education_settings")
-    .select("id, space_id, calcom_enabled, calcom_api_key, calcom_event_type_id, calcom_timezone, calcom_notify_queue_id, calcom_booking_url, calcom_webhook_secret")
-    .limit(1)
-    .maybeSingle();
+  const [{ data }, { data: spaceSettings }] = await Promise.all([
+    db
+      .from("education_settings")
+      .select("id, space_id, calcom_enabled, calcom_api_key, calcom_event_type_id, calcom_timezone, calcom_notify_queue_id, calcom_booking_url, calcom_webhook_secret")
+      .limit(1)
+      .maybeSingle(),
+    db.from("space_settings").select("timezone").maybeSingle(),
+  ]);
   const row = (data ?? null) as Record<string, unknown> | null;
   return {
     settings: {
@@ -22,7 +26,7 @@ export const getCalcomSettings = createServerFn({ method: "GET" }).handler(async
       enabled: Boolean(row?.calcom_enabled),
       has_api_key: Boolean(row?.calcom_api_key),
       event_type_id: (row?.calcom_event_type_id as string) ?? "",
-      timezone: (row?.calcom_timezone as string) ?? "UTC",
+      timezone: (spaceSettings as { timezone?: string } | null)?.timezone || (row?.calcom_timezone as string | null) || DEFAULT_TIMEZONE,
       notify_queue_id: (row?.calcom_notify_queue_id as string) ?? null,
       booking_url: (row?.calcom_booking_url as string) ?? "",
       has_webhook_secret: Boolean(row?.calcom_webhook_secret),
@@ -40,7 +44,7 @@ export const saveCalcomSettings = createServerFn({ method: "POST" })
         /** Omit or leave empty to keep the stored key. */
         api_key: z.string().max(400).optional(),
         event_type_id: z.string().max(40).nullable().optional(),
-        timezone: z.string().min(1).max(80).default("UTC"),
+        timezone: z.string().min(1).max(80).default(DEFAULT_TIMEZONE),
         notify_queue_id: z.string().uuid().nullable().optional(),
         booking_url: z.string().max(300).nullable().optional(),
         /** Omit or leave empty to keep the stored secret. */
@@ -84,7 +88,7 @@ export const testCalcomConnection = createServerFn({ method: "POST" })
       .object({
         api_key: z.string().max(400).optional(),
         event_type_id: z.string().max(40),
-        timezone: z.string().min(1).max(80).default("UTC"),
+        timezone: z.string().min(1).max(80).default(DEFAULT_TIMEZONE),
       })
       .parse(d),
   )

@@ -2,6 +2,9 @@
 // Nothing here names a company, industry, stage or currency: all of it comes from the Space.
 import { pickLabel, type Locale, type Terms } from "./i18n";
 
+/** Default Space timezone: GMT+2. Africa/Maputo has no daylight-saving changes. */
+export const DEFAULT_TIMEZONE = "Africa/Maputo";
+
 export type Labels = Record<string, string>;
 export type StageType = "open" | "won" | "lost" | "paused";
 export const STAGE_TYPES: StageType[] = ["open", "won", "lost", "paused"];

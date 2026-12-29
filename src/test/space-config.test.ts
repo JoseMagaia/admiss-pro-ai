@@ -201,6 +201,15 @@ describe("Cal.com sync", () => {
     expect(normalizeCalcomBooking({ uid: "x", status: "pending" })!.status).toBe("pending");
     expect(normalizeCalcomBooking({ status: "accepted" })).toBeNull();
   });
+  it("uses the generated conferencing URL, not Cal.com's integration identifier", () => {
+    const n = normalizeCalcomBooking({
+      uid: "meet", status: "accepted", location: "integrations:google:meet", meetingUrl: "integrations:google:meet",
+      metadata: { videoCallUrl: "https://meet.google.com/abc-defg-hij" },
+    })!;
+    expect(n.meetingUrl).toBe("https://meet.google.com/abc-defg-hij");
+    expect(normalizeCalcomBooking({ uid: "waiting", status: "accepted", location: "integrations:google:meet" })!.meetingUrl).toBeNull();
+  });
+
   it("accepts only webhooks signed with the Space's secret", async () => {
     const body = JSON.stringify({ triggerEvent: "BOOKING_CREATED" });
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("s3cret"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);

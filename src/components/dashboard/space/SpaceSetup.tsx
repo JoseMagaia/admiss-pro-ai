@@ -12,13 +12,13 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { applySpaceBlueprint, saveSpaceSetup } from "@/lib/space/workspace.functions";
-import { FUNNEL_STEPS, STAGE_TYPES, type StageType } from "@/lib/space/config";
+import { DEFAULT_TIMEZONE, FUNNEL_STEPS, STAGE_TYPES, type StageType } from "@/lib/space/config";
 import { BLUEPRINTS, findBlueprint } from "@/lib/space/blueprints";
 import { DEFAULT_TERMS, LOCALES, TERM_KEYS, pickLabel, type Locale } from "@/lib/space/i18n";
 import { useSpace } from "./SpaceProvider";
 
 const NO_STEP = "__none";
-const TIMEZONES = ["UTC", "Africa/Maputo", "Africa/Johannesburg", "Africa/Lagos", "Africa/Nairobi", "Europe/Lisbon", "Europe/London", "Europe/Madrid", "Europe/Paris", "America/Sao_Paulo", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney"];
+const TIMEZONES = [DEFAULT_TIMEZONE, "UTC", "Africa/Johannesburg", "Africa/Lagos", "Africa/Nairobi", "Europe/Lisbon", "Europe/London", "Europe/Madrid", "Europe/Paris", "America/Sao_Paulo", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney"];
 const CURRENCIES = ["USD", "EUR", "GBP", "MZN", "ZAR", "BRL", "AOA", "NGN", "KES", "AED", "INR", "AUD", "CAD"];
 
 /** Space Admin: language, formats, terminology, stage rules and blueprint clone — no developer needed. */
@@ -84,7 +84,7 @@ export function SpaceSetup() {
           <Label htmlFor="setup-tz">{t("setup.timezone")}</Label>
           <Select value={timezone} onValueChange={setTimezone}>
             <SelectTrigger id="setup-tz"><SelectValue /></SelectTrigger>
-            <SelectContent>{zones.map((z) => <SelectItem key={z} value={z}>{z}</SelectItem>)}</SelectContent>
+            <SelectContent>{zones.map((z) => <SelectItem key={z} value={z}>{z === DEFAULT_TIMEZONE ? `${z} (GMT+2)` : z}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div className="space-y-1.5">

@@ -4,13 +4,13 @@ import { useServerFn } from "@tanstack/react-start";
 import { getSpaceConfig } from "@/lib/space/workspace.functions";
 import { translate, type Terms } from "@/lib/space/i18n";
 import {
-  formatDate, formatMoney, formatRelative, humanize, stageForKey, stageLabel, taxLabel,
+  DEFAULT_TIMEZONE, formatDate, formatMoney, formatRelative, humanize, stageForKey, stageLabel, taxLabel,
   type SpaceConfig, type StageDef,
 } from "@/lib/space/config";
 import { ACTIVE_SPACE_KEY } from "@/lib/space-attacher";
 
 const FALLBACK: SpaceConfig = {
-  spaceId: "", spaceName: "", blueprint: null, locale: "en", timezone: "UTC", currency: "USD", terminology: {}, rules: {},
+  spaceId: "", spaceName: "", blueprint: null, locale: "en", timezone: DEFAULT_TIMEZONE, currency: "USD", terminology: {}, rules: {},
   stages: [], fields: [], taxonomies: [], team: [], role: null, isSuperAdmin: false, userId: null,
 };
 
