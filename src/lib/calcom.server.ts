@@ -195,6 +195,21 @@ export async function cancelCalcomBooking(cfg: CalcomConfig, uid: string, reason
   return res.ok;
 }
 
+/** Read one booking back from Cal.com. */
+export async function getCalcomBookingStatus(cfg: CalcomConfig, uid: string): Promise<string | null> {
+  const res = await fetch(`${CAL_BASE}/bookings/${encodeURIComponent(uid)}`, { headers: headers(cfg.apiKey, "2026-02-25") });
+  if (!res.ok) {
+    console.error(`Cal.com booking read failed [${res.status}]: ${await res.text()}`);
+    return null;
+  }
+  try {
+    const body = (await res.json()) as { data?: { status?: string } };
+    return typeof body?.data?.status === "string" ? body.data.status : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Validate credentials + event type and report back in plain language. */
 export async function checkCalcomConnection(
   apiKey: string,

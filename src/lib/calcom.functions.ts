@@ -151,6 +151,56 @@ export const syncCalcomBookings = createServerFn({ method: "POST" }).handler(asy
   return { ok: !error, created, updated, total: bookings.length, error };
 });
 
+/**
+ * Proves the booking chain on the real Cal.com account: books the latest free time in the next two
+ * weeks for the signed-in admin, reads it back, then cancels it. Cal.com emails both sides.
+ */
+export const runCalcomLiveTest = createServerFn({ method: "POST" }).handler(async () => {
+  const steps: Array<{ label: string; ok: boolean; detail: string }> = [];
+  const done = (ok: boolean) => ({ ok, steps });
+  let me: { email?: string | null } | null = null;
+  try {
+    me = (await guard(["super_admin", "admin"])) as { email?: string | null } | null;
+  } catch (e) {
+    steps.push({ label: "Permission", ok: false, detail: (e as Error).message });
+    return done(false);
+  }
+  const db = await scopedDb();
+  const { loadCalcomConfig, fetchCalcomSlots, createCalcomBooking, getCalcomBookingStatus, cancelCalcomBooking } = await import("./calcom.server");
+  const { formatInZone } = await import("./chat-booking");
+  const cfg = await loadCalcomConfig(db);
+  if (!cfg) {
+    steps.push({ label: "Connection", ok: false, detail: "Cal.com is switched off or missing its API key or event type ID." });
+    return done(false);
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  const slots = await fetchCalcomSlots(cfg, today, new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10), 2000);
+  const slot = slots[slots.length - 1];
+  steps.push({ label: "Free times", ok: Boolean(slot), detail: slot ? `${slots.length} free times found.` : "No free time in the next 14 days." });
+  if (!slot) return done(false);
+
+  const when = `${formatInZone(slot.start, cfg.timezone)} (${cfg.timezone} time)`;
+  const email = me?.email ?? null;
+  const booking = await createCalcomBooking(cfg, { startIso: slot.start, name: "Test booking (will be cancelled)", email, notes: "Automatic test from Settings." });
+  steps.push({
+    label: "Booking created",
+    ok: booking.ok,
+    detail: booking.ok ? `${when}${email ? `, invitation sent to ${email}` : ""}.` : (booking.error ?? "Cal.com refused the booking."),
+  });
+  if (!booking.ok || !booking.uid) return done(false);
+
+  const status = await getCalcomBookingStatus(cfg, booking.uid);
+  steps.push({ label: "Booking visible on Cal.com", ok: Boolean(status), detail: status ? `Cal.com reports it as ${status}.` : "Could not read the booking back." });
+
+  const cancelled = await cancelCalcomBooking(cfg, booking.uid, "Automatic test booking");
+  steps.push({
+    label: "Booking cancelled",
+    ok: cancelled,
+    detail: cancelled ? "The test booking was removed again." : "Could not cancel it — please cancel it on Cal.com.",
+  });
+  return done(Boolean(status) && cancelled);
+});
+
 /** Public self-booking link for the active Space (any signed-in team member can copy it). */
 export const getCalcomBookingLink = createServerFn({ method: "GET" }).handler(async () => {
   const { isAuthed } = await import("./dashboard-helpers");

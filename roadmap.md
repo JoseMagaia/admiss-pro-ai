@@ -68,3 +68,4 @@ Hierarchy: Platform -> Space (tenant) -> Channel/Inbox (`chatwoot_workspaces`, s
 7. Dashboard: click each KPI and funnel step; the list length equals the number.
 8. Settings -> Space setup: change language/terminology/SLA and save; Today reflects it.
 9. Bookings: List, Day, Week, Month; source filter; cancel a Cal.com booking and confirm it is cancelled on Cal.com.
+- [x] Live Cal.com test: one real booking created, read back and cancelled on the real account (passed); reusable "Run test booking" button in Settings -> Cal.com

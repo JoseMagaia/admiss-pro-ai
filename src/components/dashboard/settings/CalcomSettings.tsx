@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { getCalcomSettings, saveCalcomSettings, testCalcomConnection, listCalcomSlots, syncCalcomBookings } from "@/lib/calcom.functions";
+import { getCalcomSettings, saveCalcomSettings, testCalcomConnection, listCalcomSlots, syncCalcomBookings, runCalcomLiveTest } from "@/lib/calcom.functions";
 import { listQueues } from "@/lib/tickets.functions";
 
 /** Super-admin only: connect Cal.com so the AI can book and confirm meetings. */
@@ -83,6 +83,16 @@ export function CalcomSettings() {
       if (!r.ok && r.error) return toast.error(r.error);
       toast.success(`Synced ${r.total} Cal.com bookings: ${r.created} new, ${r.updated} refreshed`);
       qc.invalidateQueries({ queryKey: ["appointments"] });
+    },
+    onError: () => toast.error("Could not reach Cal.com"),
+  });
+  const liveFn = useServerFn(runCalcomLiveTest);
+  const [liveSteps, setLiveSteps] = useState<Array<{ label: string; ok: boolean; detail: string }>>([]);
+  const live = useMutation({
+    mutationFn: () => liveFn(),
+    onSuccess: (r) => {
+      setLiveSteps(r.steps);
+      r.ok ? toast.success("Test booking created and cancelled") : toast.error("The test booking did not complete");
     },
     onError: () => toast.error("Could not reach Cal.com"),
   });
@@ -225,6 +235,34 @@ export function CalcomSettings() {
         </div>
 
         {testResult && <p className="mt-3 text-sm text-muted-foreground">{testResult}</p>}
+
+        <div className="mt-5 rounded-xl border p-4">
+          <h4 className="text-sm font-semibold">Real test booking</h4>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Books the latest free time in the next two weeks in your name, checks it on Cal.com and cancels it straight
+            away. Cal.com emails you the booking and the cancellation.
+          </p>
+          <Button
+            variant="outline"
+            className="mt-3"
+            disabled={live.isPending || !s?.enabled}
+            onClick={() => {
+              if (window.confirm("Create a real booking on Cal.com and cancel it right after? Cal.com will send emails.")) live.mutate();
+            }}
+          >
+            {live.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <CalendarClock className="mr-1 h-4 w-4" />}
+            Run test booking
+          </Button>
+          {liveSteps.length > 0 && (
+            <ul className="mt-3 space-y-1 text-sm" data-testid="calcom-live-steps">
+              {liveSteps.map((st) => (
+                <li key={st.label} className={st.ok ? "text-foreground" : "text-destructive"}>
+                  <span className="font-semibold">{st.ok ? "Passed" : "Failed"} — {st.label}:</span> {st.detail}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         {slots.length > 0 && (
           <div className="mt-4 rounded-xl border p-4">
