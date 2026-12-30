@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { DEFAULT_TIMEZONE } from "@/lib/space/config";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CalendarCog, Plus, Trash2, Clock, CalendarOff, Loader2 } from "lucide-react";
@@ -50,6 +51,7 @@ interface ExceptionRow {
 }
 
 const TIMEZONES = [
+  DEFAULT_TIMEZONE,
   "UTC",
   "Africa/Lagos",
   "Africa/Nairobi",
@@ -67,7 +69,7 @@ const blank = {
   name: "",
   description: "",
   color: "#6366f1",
-  timezone: "UTC",
+  timezone: DEFAULT_TIMEZONE,
   slot_duration_minutes: 30,
   buffer_minutes: 0,
   min_notice_minutes: 60,

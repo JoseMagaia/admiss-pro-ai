@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { usePersistentState } from "@/hooks/usePersistentState";
 import { StatusBadge } from "../StageBadge";
+import { useSpace } from "../space/SpaceProvider";
+import { toZonedDate, zoneOffsetLabel } from "@/lib/zoned-time";
 
 export interface CalendarBooking {
   id: string;
@@ -60,16 +62,18 @@ interface Props {
   onSetStatus: (id: string, status: "pending" | "confirmed" | "completed" | "cancelled") => void;
 }
 
-/** Day / Week / Month calendar of bookings (times shown in this device's timezone). */
+/** Day / Week / Month calendar of bookings (times shown in the Space's time zone, GMT+2 by default). */
 export function BookingsCalendar({ bookings, onOpenChat, onOpenRecord, onRecordOutcome, onSetStatus }: Props) {
   const [mode, setMode] = usePersistentState<Mode>("bookings.calendar.mode", "week");
-  const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
+  const tz = useSpace().cfg.timezone;
+  const today = toZonedDate(new Date(), tz);
+  const [anchor, setAnchor] = useState(() => startOfDay(toZonedDate(new Date(), tz)));
   const [openId, setOpenId] = useState<string | null>(null);
   const [dayList, setDayList] = useState<Date | null>(null);
 
   const dated = useMemo(
-    () => bookings.filter((b) => b.appointment_date).map((b) => ({ b, at: new Date(b.appointment_date as string) })).sort((x, y) => x.at.getTime() - y.at.getTime()),
-    [bookings],
+    () => bookings.filter((b) => b.appointment_date).map((b) => ({ b, at: toZonedDate(b.appointment_date as string, tz) })).sort((x, y) => x.at.getTime() - y.at.getTime()),
+    [bookings, tz],
   );
   const onDay = (d: Date) => dated.filter((x) => isSameDay(x.at, d));
   const open = bookings.find((b) => b.id === openId) ?? null;
@@ -112,10 +116,11 @@ export function BookingsCalendar({ bookings, onOpenChat, onOpenRecord, onRecordO
             </button>
           ))}
         </div>
-        <Button size="sm" variant="outline" onClick={() => setAnchor(startOfDay(new Date()))}>Today</Button>
+        <Button size="sm" variant="outline" onClick={() => setAnchor(startOfDay(today))}>Today</Button>
         <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => shift(-1)} aria-label="Previous"><ChevronLeft className="h-4 w-4" /></Button>
         <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => shift(1)} aria-label="Next"><ChevronRight className="h-4 w-4" /></Button>
         <h2 className="font-display text-base font-semibold">{title}</h2>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Times in {zoneOffsetLabel(tz)} · {tz}</span>
         {unscheduled > 0 && <span className="ml-auto text-xs text-muted-foreground">{unscheduled} without a date — see List</span>}
       </div>
 
@@ -129,7 +134,7 @@ export function BookingsCalendar({ bookings, onOpenChat, onOpenRecord, onRecordO
               const items = onDay(d);
               return (
                 <div key={d.toISOString()} className={cn("min-h-24 space-y-1 border-b border-r p-1.5", !isSameMonth(d, anchor) && "bg-muted/30 text-muted-foreground")}>
-                  <button type="button" onClick={() => { setAnchor(d); setMode("day"); }} className={cn("flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium hover:bg-muted", isSameDay(d, new Date()) && "bg-primary text-primary-foreground hover:bg-primary")}>
+                  <button type="button" onClick={() => { setAnchor(d); setMode("day"); }} className={cn("flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium hover:bg-muted", isSameDay(d, today) && "bg-primary text-primary-foreground hover:bg-primary")}>
                     {format(d, "d")}
                   </button>
                   {items.slice(0, 3).map(({ b, at }) => <Chip key={b.id} b={b} at={at} compact />)}
@@ -146,7 +151,7 @@ export function BookingsCalendar({ bookings, onOpenChat, onOpenRecord, onRecordO
           <div className={cn("grid", mode === "day" ? "min-w-[320px] grid-cols-[56px_1fr]" : "min-w-[840px] grid-cols-[56px_repeat(7,minmax(0,1fr))]")}>
             <div className="border-b bg-muted/40" />
             {days.map((d) => (
-              <div key={d.toISOString()} className={cn("border-b border-l bg-muted/40 py-2 text-center text-xs font-semibold", isSameDay(d, new Date()) && "text-primary")}>
+              <div key={d.toISOString()} className={cn("border-b border-l bg-muted/40 py-2 text-center text-xs font-semibold", isSameDay(d, today) && "text-primary")}>
                 {format(d, "EEE d")}
               </div>
             ))}
@@ -203,7 +208,7 @@ export function BookingsCalendar({ bookings, onOpenChat, onOpenRecord, onRecordO
               <DialogHeader>
                 <DialogTitle>{open.lead_name ?? open.phone_number ?? "Booking"}</DialogTitle>
                 <DialogDescription>
-                  {open.appointment_date ? format(new Date(open.appointment_date), "EEEE, d MMM yyyy · HH:mm") : "No date"} · {open.duration_minutes ?? 30} min
+                  {open.appointment_date ? `${format(toZonedDate(open.appointment_date, tz), "EEEE, d MMM yyyy · HH:mm")} (${zoneOffsetLabel(tz)})` : "No date"} · {open.duration_minutes ?? 30} min
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">

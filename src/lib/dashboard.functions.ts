@@ -1943,6 +1943,8 @@ export const deleteResponderAgent = createServerFn({ method: "POST" })
       return { ok: false, error: "The default agent cannot be deleted." };
     }
     const db = await scopedDb();
+    // Workflows that used this agent fall back to "None" instead of pointing at a missing agent.
+    await db.from("workflows").update({ agent_id: null } as never).eq("agent_id", data.id);
     const { error } = await db.from("responder_agents").delete().eq("id", data.id);
     return { ok: !error, error: error?.message ?? null };
   });
@@ -2061,6 +2063,13 @@ export const upsertWorkflow = createServerFn({ method: "POST" })
     }
     const db = await scopedDb();
     const { id, ...rest } = data;
+    if (rest.agent_id) {
+      const { DEFAULT_AGENT_ID } = await import("./orchestration");
+      if (rest.agent_id !== DEFAULT_AGENT_ID) {
+        const { data: agent } = await db.from("responder_agents").select("id").eq("id", rest.agent_id).maybeSingle();
+        if (!agent) return { ok: false, error: "That responder agent no longer exists. Pick another one." };
+      }
+    }
     const triggerType = rest.trigger_type ?? "manual";
     // Keep the legacy trigger_segment column in sync for backward compatibility.
     rest.trigger_segment =

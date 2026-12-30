@@ -267,7 +267,7 @@ export function CompanySettingsForm() {
               label="Tagline"
               value={form.brand_tagline}
               onChange={(v) => set("brand_tagline", v)}
-              placeholder="Linkmoore Education · AI Admissions Platform"
+              placeholder="Your company · what you do"
             />
           </div>
           <div className="grid gap-5 sm:grid-cols-2">

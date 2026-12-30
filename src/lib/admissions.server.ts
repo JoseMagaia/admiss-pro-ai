@@ -3568,7 +3568,7 @@ export async function ensureMeetingOutcomeWorkflows(): Promise<{ created: number
   let created = 0;
   for (const tpl of MEETING_OUTCOME_TEMPLATES) {
     if (existing.has(tpl.name.trim().toLowerCase())) continue;
-    await db.from("workflows").insert({
+    const { error } = await db.from("workflows").insert({
       name: tpl.name,
       description: tpl.description,
       workspace_id: null,
@@ -3579,6 +3579,10 @@ export async function ensureMeetingOutcomeWorkflows(): Promise<{ created: number
       enabled: true,
       graph: buildTemplateGraph(tpl.steps),
     } as never);
+    if (error) {
+      console.error("[workflows] could not create template workflow", tpl.name, error.message);
+      continue;
+    }
     created += 1;
   }
   return { created };

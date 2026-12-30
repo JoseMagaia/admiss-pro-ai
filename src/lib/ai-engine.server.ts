@@ -1,4 +1,4 @@
-// Server-only AI qualification engine for Linkmoore Education.
+// Server-only AI qualification engine.
 // Imported only from server functions / server routes.
 import {
   AI_FINAL_STAGE,

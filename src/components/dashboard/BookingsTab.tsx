@@ -6,6 +6,8 @@ import { BookingsCalendar, SourceBadge, bookingSource, SOURCE_LABELS, type Calen
 import { syncCalcomBookings, getCalcomBookingLink } from "@/lib/calcom.functions";
 import { useRecordActions } from "./space/actions";
 import { useAuth } from "@/hooks/useAuth";
+import { useSpace } from "./space/SpaceProvider";
+import { zonedInputToIso, zonedInputValue, zoneOffsetLabel } from "@/lib/zoned-time";
 import { toast } from "sonner";
 import { StatusBadge } from "./StageBadge";
 import { CalendarManager } from "./bookings/CalendarManager";
@@ -66,14 +68,14 @@ const SORTS = [
   { id: "status", label: "Status" },
 ] as const;
 
-function withinRange(iso: string | null | undefined, range: string): boolean {
+function withinRange(iso: string | null | undefined, range: string, timeZone: string): boolean {
   if (range === "all") return true;
   if (!iso) return false;
   const t = new Date(iso).getTime();
   if (isNaN(t)) return false;
   const now = Date.now();
   const day = 86400000;
-  if (range === "today") return new Date(iso).toDateString() === new Date().toDateString();
+  if (range === "today") return zonedInputValue(iso, timeZone).slice(0, 10) === zonedInputValue(new Date(), timeZone).slice(0, 10);
   if (range === "7d") return now - t <= 7 * day;
   if (range === "30d") return now - t <= 30 * day;
   return true;
@@ -97,6 +99,9 @@ export function BookingsTab() {
   const [sourceFilter, setSourceFilter] = usePersistentState<string>("bookings.source", "all");
   const { openConversation, globalQuery = "" } = useDashboardNav();
   const recordActions = useRecordActions();
+  const space = useSpace();
+  const tz = space.cfg.timezone;
+  const tzLabel = zoneOffsetLabel(tz);
   const { profile } = useAuth();
   const canSync = profile.role === "super_admin" || profile.role === "admin";
   const syncFn = useServerFn(syncCalcomBookings);
@@ -179,7 +184,7 @@ export function BookingsTab() {
       if (!matchesQuery(globalQuery, a.lead_name, a.phone_number)) return false;
       if (statusFilter !== "all" && a.status !== statusFilter) return false;
       if (sourceFilter !== "all" && bookingSource(a) !== sourceFilter) return false;
-      if (!withinRange(a.appointment_date ?? a.created_at ?? null, timeFilter)) return false;
+      if (!withinRange(a.appointment_date ?? a.created_at ?? null, timeFilter, tz)) return false;
       return true;
     });
     const sorted = [...filtered];
@@ -312,7 +317,7 @@ export function BookingsTab() {
                 <th className="px-4 py-3 font-semibold">Lead</th>
                 <th className="px-4 py-3 font-semibold">Phone</th>
                 <th className="px-4 py-3 font-semibold">Type</th>
-                <th className="px-4 py-3 font-semibold">Date</th>
+                <th className="px-4 py-3 font-semibold">Date <span className="font-normal text-muted-foreground">({tzLabel})</span></th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Touchpoints</th>
                 <th className="px-4 py-3 font-semibold">Actions</th>
@@ -381,15 +386,18 @@ export function BookingsTab() {
                   <td className="px-4 py-3">
                     <Input
                       type="datetime-local"
-                      defaultValue={a.appointment_date ? a.appointment_date.slice(0, 16) : ""}
-                      onBlur={(e) =>
-                        e.target.value &&
+                      key={a.appointment_date ?? "none"}
+                      aria-label={`Date and time (${tzLabel})`}
+                      defaultValue={zonedInputValue(a.appointment_date, tz)}
+                      onBlur={(e) => {
+                        const next = e.target.value ? zonedInputToIso(e.target.value, tz) : null;
+                        if (!next || next === (a.appointment_date ? new Date(a.appointment_date).toISOString() : null)) return;
                         update.mutate({
                           id: a.id,
                           status: a.status as (typeof APPOINTMENT_STATUSES)[number],
-                          appointment_date: new Date(e.target.value).toISOString(),
-                        })
-                      }
+                          appointment_date: next,
+                        });
+                      }}
                       className="h-8 w-44 text-xs"
                     />
                   </td>
@@ -479,7 +487,7 @@ export function BookingsTab() {
                       <div key={n.id} className="rounded-md border bg-muted/30 p-2 text-xs">
                         <div className="mb-0.5 flex justify-between gap-2 text-[10px] text-muted-foreground">
                           <span>{n.author_label ?? "Agent"}</span>
-                          <span>{new Date(n.created_at).toLocaleString()}</span>
+                          <span>{space.date(n.created_at)}</span>
                         </div>
                         <p className="whitespace-pre-wrap">{n.body}</p>
                       </div>

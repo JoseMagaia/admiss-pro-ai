@@ -13,8 +13,8 @@ export const Route = createFileRoute("/auth")({
   }),
   head: () => ({
     meta: [
-      { title: "Sign In — Linkmoore Education" },
-      { name: "description", content: "Sign in to the Linkmoore Education admissions dashboard." },
+      { title: "Sign In — FLIQ" },
+      { name: "description", content: "Sign in to your FLIQ workspace." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -78,10 +78,10 @@ function AuthPage() {
           <div className="mb-6 flex items-center gap-2">
             <img src={DEFAULT_BRAND.logoLight} alt={`${DEFAULT_BRAND.name} logo`} className="h-10 w-auto max-w-[140px] object-contain" />
           </div>
-          <p className="mb-6 text-xs text-muted-foreground">Admissions Dashboard</p>
+          <p className="mb-6 text-xs text-muted-foreground">{DEFAULT_BRAND.tagline}</p>
 
           <h2 className="mb-1 text-xl font-semibold">Sign in</h2>
-          <p className="mb-6 text-sm text-muted-foreground">Access the admissions platform with your account.</p>
+          <p className="mb-6 text-sm text-muted-foreground">Access your workspace with your account.</p>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">

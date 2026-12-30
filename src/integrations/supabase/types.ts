@@ -3048,13 +3048,6 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "workflows_agent_id_fkey"
-            columns: ["agent_id"]
-            isOneToOne: false
-            referencedRelation: "responder_agents"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "workflows_space_id_fkey"
             columns: ["space_id"]
             isOneToOne: false
