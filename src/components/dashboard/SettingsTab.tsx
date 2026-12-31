@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Building2, BookOpen, Bot, Variable, Webhook, FlaskConical, Plug, Cpu, UserCog, Network, Boxes, Ticket, Server, Volume2, CalendarClock, SlidersHorizontal, UserRound } from "lucide-react";
+import { Building2, BookOpen, Bot, Variable, Webhook, FlaskConical, Plug, Cpu, UserCog, Network, Boxes, Ticket, Server, Volume2, CalendarClock, SlidersHorizontal, UserRound, Target } from "lucide-react";
 import { SpaceSetup } from "./space/SpaceSetup";
 import { cn } from "@/lib/utils";
 import { CompanySettingsForm, ProgramSettingsForm, ChatwootSettingsForm } from "./settings/SettingsForms";
@@ -16,6 +16,7 @@ import { McpServerDocs } from "./settings/McpServerDocs";
 import { AudioDeliverySettings } from "./settings/AudioDeliverySettings";
 import { CalcomSettings } from "./settings/CalcomSettings";
 import { ClientPortalSettings } from "./settings/ClientPortalSettings";
+import { ConversionsSettings } from "./settings/ConversionsSettings";
 import { canAccessSettingsSection, type AppRole } from "@/lib/roles";
 
 const SECTIONS = [
@@ -32,6 +33,7 @@ const SECTIONS = [
   { id: "audio", label: "Audio", icon: Volume2 },
   { id: "calcom", label: "Cal.com", icon: CalendarClock },
   { id: "client_portal", label: "Cliente", icon: UserRound },
+  { id: "conversions", label: "Conversions", icon: Target },
   { id: "lab", label: "Prompt Lab", icon: FlaskConical },
   { id: "users", label: "Users", icon: UserCog },
   { id: "spaces", label: "Spaces", icon: Boxes },
@@ -84,6 +86,7 @@ export function SettingsTab({ role }: { role: AppRole | null }) {
         {activeSection === "audio" && <AudioDeliverySettings />}
         {activeSection === "calcom" && <CalcomSettings />}
         {activeSection === "client_portal" && <ClientPortalSettings />}
+        {activeSection === "conversions" && <ConversionsSettings />}
         {activeSection === "lab" && <PromptTestingLab />}
         {activeSection === "users" && <UserManagement />}
         {activeSection === "spaces" && <SpacesManager />}

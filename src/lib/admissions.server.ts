@@ -730,6 +730,14 @@ async function upsertLeadBooking(
 
   await save(booked());
 
+  // Conversion tracking: one meeting_booked event per appointment row.
+  try {
+    const { emitMeetingBooked } = await import("./conversion-tracking.server");
+    await emitMeetingBooked({ db, appointmentId: rowId, actor: "ai" });
+  } catch (e) {
+    console.error("Conversion meeting_booked emit failed:", (e as Error)?.message ?? e);
+  }
+
   await forwardBookingToTeam(db, {
     phone: params.phone,
     leadName: params.leadName,
@@ -814,6 +822,12 @@ export async function applyDecisionWithBooking(
     .single();
 
   const finalLead = (updated as LeadRecord) ?? { ...lead, ...update };
+
+  // Conversion tracking: emit lead_qualified once when the lead reaches the qualified step.
+  if (lead.id) {
+    const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+    await emitQualifiedForLead({ db, leadId: lead.id, stageKey: stage, actor: "ai" });
+  }
 
   // Fire HTTP actions only when the stage actually changed.
   if (previousStage !== stage) {
@@ -1751,6 +1765,8 @@ export async function processInboundMessage(params: {
   externalId?: string | null;
   /** Inbound media (Chatwoot attachment / WhatsApp media). */
   attachment?: { url: string | null; path?: string | null; mime: string | null; kind: string | null } | null;
+  /** Click-to-WhatsApp ad referral object from the WhatsApp Cloud webhook, when present. */
+  referral?: unknown;
 }): Promise<ProcessResult> {
   const {
     message,
@@ -1762,6 +1778,7 @@ export async function processInboundMessage(params: {
     buttonId,
     externalId,
     attachment,
+    referral,
   } = params;
   // Match the stored contact format so inbound messages land on the existing
   // lead/conversation instead of spawning a digits-only duplicate.
@@ -1870,6 +1887,24 @@ export async function processInboundMessage(params: {
     firstMessage: message,
   });
 
+  // Conversion tracking (click-to-WhatsApp attribution + keyword fallback).
+  // Best effort: an attribution failure must never drop or delay this message.
+  if (referral || message) {
+    try {
+      const { captureInboundAttribution } = await import("./conversion-tracking.server");
+      await captureInboundAttribution({
+        db,
+        leadId: (lead as { id?: string } | null)?.id ?? null,
+        conversationId: (conv as { id?: string } | null)?.id ?? null,
+        phone,
+        message,
+        referral,
+        sourceMessageId: externalId ?? null,
+      });
+    } catch (e) {
+      console.error("Conversion attribution capture failed:", (e as Error)?.message ?? e);
+    }
+  }
 
 
   // Human takeover detection.
@@ -2868,6 +2903,12 @@ export async function runWorkflowAction(
     const lead = await loadLead();
     if (lead && value) {
       await db.from("leads").update({ qualification_status: value } as never).eq("id", lead.id as string);
+      try {
+        const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+        await emitQualifiedForLead({ db, leadId: lead.id as string, stageKey: value, actor: "workflow" });
+      } catch (e) {
+        console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+      }
     }
     return { stop: false };
   }
@@ -2886,6 +2927,14 @@ export async function runWorkflowAction(
     ];
     if (lead && field && allowed.includes(field)) {
       await db.from("leads").update({ [field]: value } as never).eq("id", lead.id as string);
+      if (field === "qualification_status") {
+        try {
+          const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+          await emitQualifiedForLead({ db, leadId: lead.id as string, stageKey: value, actor: "workflow" });
+        } catch (e) {
+          console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+        }
+      }
     }
     return { stop: false };
   }

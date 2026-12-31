@@ -24,6 +24,7 @@ export const TAB_ACCESS: Record<string, AppRole[]> = {
   meeting_outcomes: ["super_admin", "admin"], // record specialist meeting results (no agent)
   orchestration: ["super_admin"], // visual workflow builder + responder agents
   settings: ["super_admin", "admin"], // agent: no settings
+  conversions: ["super_admin", "admin"], // first-touch conversion report up to booking
 };
 
 // Settings sub-sections each role may access.
@@ -44,6 +45,7 @@ export const SETTINGS_ACCESS: Record<string, AppRole[]> = {
   audio: ["super_admin"], // Audio delivery format (mp3 file, voice note…)
   calcom: ["super_admin"], // Cal.com scheduling (AI books and confirms meetings)
   client_portal: ["super_admin", "admin"], // the Space's client results area (goal, ledger, disputes)
+  conversions: ["super_admin"], // Conversion tracking + Meta sending (token is server-only)
   mcp: ["super_admin"], // Remote MCP server documentation & endpoints
 };
 

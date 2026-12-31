@@ -25,6 +25,7 @@ import { Route as ApiPublicCalcomWebhookRouteImport } from './routes/api/public/
 import { Route as ApiPublicChatwootWebhookRouteImport } from './routes/api/public/chatwoot-webhook'
 import { Route as ApiPublicEvolutionWebhookRouteImport } from './routes/api/public/evolution-webhook'
 import { Route as ApiPublicProcessCampaignsRouteImport } from './routes/api/public/process-campaigns'
+import { Route as ApiPublicProcessConversionsRouteImport } from './routes/api/public/process-conversions'
 import { Route as ApiPublicProcessScheduledMessagesRouteImport } from './routes/api/public/process-scheduled-messages'
 import { Route as ApiPublicProcessWorkflowsRouteImport } from './routes/api/public/process-workflows'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp-webhook'
@@ -115,6 +116,12 @@ const ApiPublicProcessCampaignsRoute =
     path: '/api/public/process-campaigns',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicProcessConversionsRoute =
+  ApiPublicProcessConversionsRouteImport.update({
+    id: '/api/public/process-conversions',
+    path: '/api/public/process-conversions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicProcessScheduledMessagesRoute =
   ApiPublicProcessScheduledMessagesRouteImport.update({
     id: '/api/public/process-scheduled-messages',
@@ -155,6 +162,7 @@ export interface FileRoutesByFullPath {
   '/api/public/chatwoot-webhook': typeof ApiPublicChatwootWebhookRoute
   '/api/public/evolution-webhook': typeof ApiPublicEvolutionWebhookRoute
   '/api/public/process-campaigns': typeof ApiPublicProcessCampaignsRoute
+  '/api/public/process-conversions': typeof ApiPublicProcessConversionsRoute
   '/api/public/process-scheduled-messages': typeof ApiPublicProcessScheduledMessagesRoute
   '/api/public/process-workflows': typeof ApiPublicProcessWorkflowsRoute
   '/api/public/whatsapp-webhook': typeof ApiPublicWhatsappWebhookRoute
@@ -176,6 +184,7 @@ export interface FileRoutesByTo {
   '/api/public/chatwoot-webhook': typeof ApiPublicChatwootWebhookRoute
   '/api/public/evolution-webhook': typeof ApiPublicEvolutionWebhookRoute
   '/api/public/process-campaigns': typeof ApiPublicProcessCampaignsRoute
+  '/api/public/process-conversions': typeof ApiPublicProcessConversionsRoute
   '/api/public/process-scheduled-messages': typeof ApiPublicProcessScheduledMessagesRoute
   '/api/public/process-workflows': typeof ApiPublicProcessWorkflowsRoute
   '/api/public/whatsapp-webhook': typeof ApiPublicWhatsappWebhookRoute
@@ -199,6 +208,7 @@ export interface FileRoutesById {
   '/api/public/chatwoot-webhook': typeof ApiPublicChatwootWebhookRoute
   '/api/public/evolution-webhook': typeof ApiPublicEvolutionWebhookRoute
   '/api/public/process-campaigns': typeof ApiPublicProcessCampaignsRoute
+  '/api/public/process-conversions': typeof ApiPublicProcessConversionsRoute
   '/api/public/process-scheduled-messages': typeof ApiPublicProcessScheduledMessagesRoute
   '/api/public/process-workflows': typeof ApiPublicProcessWorkflowsRoute
   '/api/public/whatsapp-webhook': typeof ApiPublicWhatsappWebhookRoute
@@ -222,6 +232,7 @@ export interface FileRouteTypes {
     | '/api/public/chatwoot-webhook'
     | '/api/public/evolution-webhook'
     | '/api/public/process-campaigns'
+    | '/api/public/process-conversions'
     | '/api/public/process-scheduled-messages'
     | '/api/public/process-workflows'
     | '/api/public/whatsapp-webhook'
@@ -243,6 +254,7 @@ export interface FileRouteTypes {
     | '/api/public/chatwoot-webhook'
     | '/api/public/evolution-webhook'
     | '/api/public/process-campaigns'
+    | '/api/public/process-conversions'
     | '/api/public/process-scheduled-messages'
     | '/api/public/process-workflows'
     | '/api/public/whatsapp-webhook'
@@ -265,6 +277,7 @@ export interface FileRouteTypes {
     | '/api/public/chatwoot-webhook'
     | '/api/public/evolution-webhook'
     | '/api/public/process-campaigns'
+    | '/api/public/process-conversions'
     | '/api/public/process-scheduled-messages'
     | '/api/public/process-workflows'
     | '/api/public/whatsapp-webhook'
@@ -286,6 +299,7 @@ export interface RootRouteChildren {
   ApiPublicChatwootWebhookRoute: typeof ApiPublicChatwootWebhookRoute
   ApiPublicEvolutionWebhookRoute: typeof ApiPublicEvolutionWebhookRoute
   ApiPublicProcessCampaignsRoute: typeof ApiPublicProcessCampaignsRoute
+  ApiPublicProcessConversionsRoute: typeof ApiPublicProcessConversionsRoute
   ApiPublicProcessScheduledMessagesRoute: typeof ApiPublicProcessScheduledMessagesRoute
   ApiPublicProcessWorkflowsRoute: typeof ApiPublicProcessWorkflowsRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
@@ -406,6 +420,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicProcessCampaignsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/process-conversions': {
+      id: '/api/public/process-conversions'
+      path: '/api/public/process-conversions'
+      fullPath: '/api/public/process-conversions'
+      preLoaderRoute: typeof ApiPublicProcessConversionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/process-scheduled-messages': {
       id: '/api/public/process-scheduled-messages'
       path: '/api/public/process-scheduled-messages'
@@ -466,6 +487,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicChatwootWebhookRoute: ApiPublicChatwootWebhookRoute,
   ApiPublicEvolutionWebhookRoute: ApiPublicEvolutionWebhookRoute,
   ApiPublicProcessCampaignsRoute: ApiPublicProcessCampaignsRoute,
+  ApiPublicProcessConversionsRoute: ApiPublicProcessConversionsRoute,
   ApiPublicProcessScheduledMessagesRoute:
     ApiPublicProcessScheduledMessagesRoute,
   ApiPublicProcessWorkflowsRoute: ApiPublicProcessWorkflowsRoute,

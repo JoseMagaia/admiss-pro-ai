@@ -251,6 +251,11 @@ export const Route = createFileRoute("/api/public/whatsapp-webhook")({
                   // the timeline free of duplicates.
                   externalId: msg.id !== undefined ? String(msg.id) : null,
                   attachment,
+                  // Click-to-WhatsApp ad referral, when the message came from an ad.
+                  referral:
+                    (msg.referral as Record<string, unknown> | undefined) ??
+                    ((msg.context as Record<string, unknown> | undefined)?.referral as Record<string, unknown> | undefined) ??
+                    null,
                 });
                 results.push(result);
               } catch (e) {

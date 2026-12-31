@@ -216,6 +216,14 @@ export const recordOutcome = createServerFn({ method: "POST" })
     if (nextStep) update["next_action"] = taxLabel(s.cfg, "next_step", nextStep);
     if (data.followUpDate) update["next_action_at"] = new Date(data.followUpDate).toISOString();
     await s.db.from("leads").update(update).eq("id", l.id);
+    if (validTarget) {
+      try {
+        const { emitQualifiedForLead } = await import("@/lib/conversion-tracking.server");
+        await emitQualifiedForLead({ db: s.db, leadId: l.id, stageKey: validTarget, actor: "outcome" });
+      } catch (e) {
+        console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+      }
+    }
     if (appt) await s.db.from("appointments").update({ status: "completed" }).eq("id", appt.id).in("status", ["pending", "confirmed"]);
 
     // Space-configured automation: enroll in the follow-up workflow named on the outcome (best-effort).
@@ -251,6 +259,14 @@ export const changeStage = createServerFn({ method: "POST" })
       await W.audit(s.db, s.me, "stage_rule_override", "lead", data.leadId, { from: (lead as any).qualification_status, to: data.stage, reason });
     }
     const { error } = await s.db.from("leads").update({ qualification_status: data.stage, change_actor: W.actorTag(s.me) }).eq("id", data.leadId);
+    if (!error) {
+      try {
+        const { emitQualifiedForLead } = await import("@/lib/conversion-tracking.server");
+        await emitQualifiedForLead({ db: s.db, leadId: data.leadId, stageKey: data.stage, actor: "manual" });
+      } catch (e) {
+        console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+      }
+    }
     return { ok: !error, error: error?.message ?? null };
   });
 
