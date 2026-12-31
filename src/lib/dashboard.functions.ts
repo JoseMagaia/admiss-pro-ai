@@ -44,9 +44,17 @@ export const updateLeadStage = createServerFn({ method: "POST" })
         .from("leads")
         .update({ qualification_status: data.stage, change_actor: actorTag(me) } as never)
         .eq("id", data.id);
+      if (!error) {
+        const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+        await emitQualifiedForLead({ db, leadId: data.id, stageKey: data.stage, actor: "manual" });
+      }
       return { ok: !error, error: error?.message ?? null };
     }
     const { error } = await db.from("leads").update({ qualification_status: data.stage } as never).eq("id", data.id);
+    if (!error) {
+      const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+      await emitQualifiedForLead({ db, leadId: data.id, stageKey: data.stage, actor: "manual" });
+    }
     return { ok: !error, error: error?.message ?? null };
   });
 
@@ -477,6 +485,18 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
       }
     }
     const { error } = await db.from("appointments").update(update as never).eq("id", data.id);
+    if (!error) {
+      try {
+        const { emitMeetingBooked, recordBookingCancelled } = await import("./conversion-tracking.server");
+        if (data.status === "cancelled") {
+          await recordBookingCancelled({ db, appointmentId: data.id, reason: "cancelled_in_app" });
+        } else if (data.status === "confirmed") {
+          await emitMeetingBooked({ db, appointmentId: data.id, actor: "manual" });
+        }
+      } catch (e) {
+        console.error("Conversion booking status sync failed:", (e as Error)?.message ?? e);
+      }
+    }
     return { ok: !error, error: error?.message ?? null, warning };
   });
 
@@ -1155,6 +1175,12 @@ export const bulkMoveLeadsByBookingStatus = createServerFn({ method: "POST" })
           .update({ qualification_status: rule.stage } as never)
           .in("id", list.slice(i, i + 200));
         if (error) return { ok: false, moved, alreadyInStage, error: error.message };
+        try {
+          const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+          for (const id of list.slice(i, i + 200)) await emitQualifiedForLead({ db, leadId: id, stageKey: rule.stage, actor: "bulk" });
+        } catch (e) {
+          console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+        }
       }
       moved += list.length;
       // Remove the processed bookings from the Bookings list (archived, kept for history).
@@ -1165,6 +1191,12 @@ export const bulkMoveLeadsByBookingStatus = createServerFn({ method: "POST" })
           .update({ status: "archived" } as never)
           .in("id", apptIds.slice(i, i + 200));
         if (error) return { ok: false, moved, alreadyInStage, error: error.message };
+        try {
+          const { recordBookingCancelled } = await import("./conversion-tracking.server");
+          for (const id of apptIds.slice(i, i + 200)) await recordBookingCancelled({ db, appointmentId: id, reason: "archived" });
+        } catch (e) {
+          console.error("Conversion cancellation update failed:", (e as Error)?.message ?? e);
+        }
       }
       archived += apptIds.length;
       details.push({ status: rule.status, stage: rule.stage, moved: list.length, already: already.size });
@@ -2301,6 +2333,12 @@ export const saveMeetingOutcome = createServerFn({ method: "POST" })
       .from("leads")
       .update({ qualification_status: mapping.stage } as never)
       .eq("id", leadRow.id);
+    try {
+      const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+      await emitQualifiedForLead({ db, leadId: leadRow.id, stageKey: mapping.stage, actor: "outcome" });
+    } catch (e) {
+      console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+    }
 
     // 4. Log the action in the audit trail.
     await db.from("audit_logs").insert({
@@ -2403,6 +2441,12 @@ export const updateMeetingOutcome = createServerFn({ method: "POST" })
         .from("leads")
         .update({ qualification_status: mapping.stage } as never)
         .eq("id", row.lead_id);
+      try {
+        const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+        await emitQualifiedForLead({ db, leadId: row.lead_id, stageKey: mapping.stage, actor: "outcome" });
+      } catch (e) {
+        console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+      }
     }
 
     // If the outcome changed, re-point the still-pending follow-up workflow so the

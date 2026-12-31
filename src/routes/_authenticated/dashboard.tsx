@@ -3,6 +3,7 @@ import { SpaceProvider, useSpace } from "@/components/dashboard/space/SpaceProvi
 import { WorkspaceHost } from "@/components/dashboard/space/WorkspaceHost";
 import { TodayTab } from "@/components/dashboard/space/TodayTab";
 import { FunnelDashboard } from "@/components/dashboard/space/FunnelDashboard";
+import { ConversionsTab } from "@/components/dashboard/ConversionsTab";
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -21,6 +22,7 @@ import {
   ArrowLeft,
   LogOut,
   Loader2,
+  TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -67,6 +69,7 @@ function DashboardPage() {
 const ALL_TABS = [
   { id: "today", label: "Today", icon: ListTodo },
   { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+  { id: "conversions", label: "Conversions", icon: TrendingUp },
   { id: "messages", label: "Messages", icon: MessageSquare },
   { id: "bookings", label: "Bookings", icon: Calendar },
   { id: "pipeline", label: "Pipeline", icon: KanbanSquare },
@@ -258,6 +261,7 @@ function Dashboard() {
               {activeTab !== "settings" &&
                 activeTab !== "today" &&
                 activeTab !== "dashboard" &&
+                activeTab !== "conversions" &&
                 activeTab !== "orchestration" &&
                 activeTab !== "advanced" &&
                 activeTab !== "messages" &&
@@ -266,6 +270,7 @@ function Dashboard() {
               <div className="mt-6">
                 {activeTab === "today" && <TodayTab />}
                 {activeTab === "dashboard" && <FunnelDashboard />}
+                {activeTab === "conversions" && <ConversionsTab />}
                 {activeTab === "leads" && <LeadsTab />}
                 {activeTab === "messages" && <MessagesTab pendingConversation={pendingConversation} onPendingHandled={() => setPendingConversation(null)} />}
                 {activeTab === "bookings" && <BookingsTab />}

@@ -470,9 +470,10 @@ export async function upsertCalcomAppointment(db: any, n: NormalizedBooking): Pr
     if (n.meetingUrl) update["meeting_url"] = n.meetingUrl;
     if (n.email) update["attendee_email"] = n.email;
     await db.from("appointments").update(update).eq("id", row.id);
+    await syncBookingConversionEvent(db, row.id, n.status);
     return "updated";
   }
-  const { error } = await db.from("appointments").insert({
+  const { data: created, error } = await db.from("appointments").insert({
     phone_number: n.phone,
     lead_name: n.name,
     appointment_date: n.start,
@@ -485,12 +486,31 @@ export async function upsertCalcomAppointment(db: any, n: NormalizedBooking): Pr
     meeting_url: n.meetingUrl,
     attendee_email: n.email,
     source: "calcom",
-  });
+  }).select("id").maybeSingle();
   if (error) {
     console.error("Cal.com booking could not be stored:", error.message);
     return "skipped";
   }
+  const createdId = (created as { id?: string } | null)?.id ?? null;
+  if (createdId) await syncBookingConversionEvent(db, createdId, n.status);
   return "created";
+}
+
+/**
+ * Keep the conversion outbox in step with a confirmed/cancelled booking. Both Cal.com and the
+ * in-chat path call emitMeetingBooked with the same appointment id, so they converge.
+ */
+async function syncBookingConversionEvent(db: any, appointmentId: string, status: string): Promise<void> {
+  try {
+    const mod = await import("./conversion-tracking.server");
+    if (status === "cancelled") {
+      await mod.recordBookingCancelled({ db, appointmentId, reason: "calcom_cancelled" });
+    } else if (status === "confirmed") {
+      await mod.emitMeetingBooked({ db, appointmentId, actor: "calcom" });
+    }
+  } catch (e) {
+    console.error("Conversion booking sync failed:", (e as Error)?.message ?? e);
+  }
 }
 
 /**
@@ -528,7 +548,15 @@ export async function advanceLeadForBooking(db: any, n: NormalizedBooking): Prom
       update["change_actor"] = "system|Cal.com";
     }
   }
-  if (Object.keys(update).length > 0) await db.from("leads").update(update).eq("id", lead.id);
+  if (Object.keys(update).length > 0) {
+    await db.from("leads").update(update).eq("id", lead.id);
+    try {
+      const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+      await emitQualifiedForLead({ db, leadId: lead.id, stageKey: (update["qualification_status"] as string | undefined) ?? lead.qualification_status, actor: "calcom" });
+    } catch (e) {
+      console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+    }
+  }
   return lead.id;
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

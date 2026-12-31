@@ -24,6 +24,18 @@ export default defineTool({
       update.notes = `${prev}${prev ? "\n" : ""}[${stamp}] status → ${status}: ${note}`;
     }
     const { data, error } = await db.from("leads").update(update).eq("id", lead_id).select().single();
+    if (!error) {
+      try {
+        const spaceId = (data as { space_id?: string | null } | null)?.space_id ?? null;
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { makeScopedClient, getDefaultSpaceId } = await import("@/lib/space-context.server");
+        const { emitQualifiedForLead } = await import("@/lib/conversion-tracking.server");
+        const scoped = makeScopedClient(supabaseAdmin, spaceId ?? (await getDefaultSpaceId()));
+        await emitQualifiedForLead({ db: scoped, leadId: lead_id, stageKey: status, actor: "mcp" });
+      } catch (e) {
+        console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+      }
+    }
     return error ? err(error.message) : ok(data, "lead");
   },
 });

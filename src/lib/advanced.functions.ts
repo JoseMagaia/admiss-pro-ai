@@ -1486,6 +1486,12 @@ export const executeAgentAction = createServerFn({ method: "POST" })
           .update({ qualification_status: status } as never)
           .eq("phone_number", phone);
         if (error) return { ok: false, error: error.message };
+        try {
+          const { emitQualifiedForLead } = await import("./conversion-tracking.server");
+          await emitQualifiedForLead({ db, leadId: leadId, stageKey: status, actor: "manual" });
+        } catch (e) {
+          console.error("Conversion qualified emit failed:", (e as Error)?.message ?? e);
+        }
         await audit("ai_lead_stage_changed", { qualification_status: status });
         return { ok: true, error: null, result: `Moved to ${status}` };
       }
