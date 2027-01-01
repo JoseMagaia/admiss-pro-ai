@@ -64,6 +64,9 @@ export const TENANT_TABLES = new Set<string>([
   "lead_attribution_touches",
   "conversion_events",
   "space_conversion_settings",
+  "space_client_portal",
+  "client_outcomes",
+  "client_attendance",
 ]);
 
 

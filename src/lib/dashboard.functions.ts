@@ -139,6 +139,7 @@ type LeadIdentityRow = {
   lead_name: string | null;
   qualification_status?: string | null;
   source?: string | null;
+  tags?: string[] | null;
 };
 
 type MessageThread = {
@@ -157,6 +158,8 @@ type MessageThread = {
   stage: string | null;
   /** Lead origin (chip in the list + side panel). */
   source: string | null;
+  /** Existing lead tags, shown with a compact overflow count. */
+  tags: string[];
   /** Next upcoming appointment for this conversation (booking chip). */
   next_appointment_at: string | null;
 };
@@ -190,6 +193,7 @@ function mergeThread(
     match_sender: null,
     stage: null,
     source: null,
+    tags: [],
     next_appointment_at: null,
   };
   threads.set(phone, { ...existing, ...patch });
@@ -281,8 +285,8 @@ export const listMessageThreads = createServerFn({ method: "POST" })
       }
 
       const [{ data: phoneLeads }, { data: nameLeads }, { data: phoneConvs }] = await Promise.all([
-        db.from("leads").select("phone_number, lead_name, qualification_status, source").ilike("phone_number", `%${search}%`).limit(200),
-        db.from("leads").select("phone_number, lead_name, qualification_status, source").ilike("lead_name", `%${search}%`).limit(200),
+        db.from("leads").select("phone_number, lead_name, qualification_status, source, tags").ilike("phone_number", `%${search}%`).limit(200),
+        db.from("leads").select("phone_number, lead_name, qualification_status, source, tags").ilike("lead_name", `%${search}%`).limit(200),
         db.from("conversations").select("phone_number, human_takeover, status, updated_at").ilike("phone_number", `%${search}%`).limit(200),
       ]);
 
@@ -291,6 +295,7 @@ export const listMessageThreads = createServerFn({ method: "POST" })
           lead_name: lead.lead_name ?? null,
           stage: lead.qualification_status ?? null,
           source: lead.source ?? null,
+          tags: lead.tags ?? [],
         });
       }
       for (const conv of ((phoneConvs as ConversationRow[] | null) ?? []) as ConversationRow[]) {
@@ -344,7 +349,7 @@ export const listMessageThreads = createServerFn({ method: "POST" })
         db.from("conversations").select("phone_number, human_takeover, status, updated_at").in("phone_number", phones),
         db
           .from("leads")
-          .select("phone_number, lead_name, qualification_status, source")
+          .select("phone_number, lead_name, qualification_status, source, tags")
           .in("phone_number", phones),
         db
           .from("appointments")
@@ -367,6 +372,7 @@ export const listMessageThreads = createServerFn({ method: "POST" })
           lead_name: lead.lead_name ?? null,
           stage: lead.qualification_status ?? null,
           source: lead.source ?? null,
+          tags: lead.tags ?? [],
         });
       }
       // Booking chip: the soonest upcoming appointment per conversation.

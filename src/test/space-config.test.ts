@@ -157,7 +157,7 @@ describe("timezone", () => {
 
 describe("tenant isolation", () => {
   it("scopes every read, update and delete and tags every write for the new tables", () => {
-    for (const t of ["space_settings", "custom_fields", "taxonomy_values", "activities", "leads", "appointments", "meeting_outcomes"]) {
+    for (const t of ["space_settings", "custom_fields", "taxonomy_values", "activities", "leads", "appointments", "meeting_outcomes", "space_client_portal", "client_outcomes", "client_attendance"]) {
       expect(TENANT_TABLES.has(t)).toBe(true);
     }
     const calls: unknown[][] = [];
@@ -168,10 +168,16 @@ describe("tenant isolation", () => {
     };
     const db = makeScopedClient({ from: () => builder() }, "space-A");
     db.from("activities").select("*");
+    db.from("client_outcomes").select("*");
+    db.from("client_attendance").select("appointment_id");
+    db.from("space_client_portal").select("*");
     db.from("activities").insert({ event_type: "note_added", space_id: "space-B" });
     db.from("custom_fields").update({ code: "x" });
     db.from("taxonomy_values").delete();
     expect(calls).toEqual([
+      ["select", "*"], ["eq", "space_id", "space-A"],
+      ["select", "*"], ["eq", "space_id", "space-A"],
+      ["select", "appointment_id"], ["eq", "space_id", "space-A"],
       ["select", "*"], ["eq", "space_id", "space-A"],
       ["insert", { event_type: "note_added", space_id: "space-A" }],
       ["update", { code: "x" }], ["eq", "space_id", "space-A"],
