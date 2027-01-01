@@ -888,14 +888,124 @@ export type Database = {
           },
         ]
       }
+      client_attendance: {
+        Row: {
+          appointment_id: string
+          attended: boolean
+          marked_at: string
+          space_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          appointment_id: string
+          attended: boolean
+          marked_at?: string
+          space_id: string
+          user_id: string
+        }
+        Update: {
+          appointment_id?: string
+          attended?: boolean
+          marked_at?: string
+          space_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_attendance_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      client_outcomes: {
+        Row: {
+          amount: number
+          appointment_id: string | null
+          client_name: string
+          created_at: string
+          currency: string | null
+          delivered_at: string
+          dispute_reason: string | null
+          disputed_at: string | null
+          id: string
+          lead_id: string | null
+          paid_at: string | null
+          resolved_at: string | null
+          service_label: string | null
+          space_id: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number
+          appointment_id?: string | null
+          client_name: string
+          created_at?: string
+          currency?: string | null
+          delivered_at?: string
+          dispute_reason?: string | null
+          disputed_at?: string | null
+          id?: string
+          lead_id?: string | null
+          paid_at?: string | null
+          resolved_at?: string | null
+          service_label?: string | null
+          space_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          appointment_id?: string | null
+          client_name?: string
+          created_at?: string
+          currency?: string | null
+          delivered_at?: string
+          dispute_reason?: string | null
+          disputed_at?: string | null
+          id?: string
+          lead_id?: string | null
+          paid_at?: string | null
+          resolved_at?: string | null
+          service_label?: string | null
+          space_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "client_outcomes_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "client_outcomes_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       conversations: {
         Row: {
           ai_resumed: boolean
           assigned_agent: string | null
           chatwoot_conversation_id: string | null
           created_at: string
+          first_touch: Json | null
+          first_touch_at: string | null
           human_takeover: boolean
           id: string
+          last_touch: Json | null
+          last_touch_at: string | null
           lead_id: string | null
           phone_number: string
           space_id: string | null
@@ -909,8 +1019,12 @@ export type Database = {
           assigned_agent?: string | null
           chatwoot_conversation_id?: string | null
           created_at?: string
+          first_touch?: Json | null
+          first_touch_at?: string | null
           human_takeover?: boolean
           id?: string
+          last_touch?: Json | null
+          last_touch_at?: string | null
           lead_id?: string | null
           phone_number: string
           space_id?: string | null
@@ -923,8 +1037,12 @@ export type Database = {
           assigned_agent?: string | null
           chatwoot_conversation_id?: string | null
           created_at?: string
+          first_touch?: Json | null
+          first_touch_at?: string | null
           human_takeover?: boolean
           id?: string
+          last_touch?: Json | null
+          last_touch_at?: string | null
           lead_id?: string | null
           phone_number?: string
           space_id?: string | null
@@ -942,6 +1060,103 @@ export type Database = {
           },
           {
             foreignKeyName: "conversations_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      conversion_events: {
+        Row: {
+          actor: string | null
+          attempts: number
+          attribution_snapshot: Json | null
+          cancelled_at: string | null
+          cancelled_reason: string | null
+          conversation_id: string | null
+          created_at: string
+          dedupe_key: string
+          event_id: string
+          event_name: string
+          id: string
+          last_error: string | null
+          lead_id: string | null
+          meta_event_name: string | null
+          next_attempt_at: string | null
+          occurred_at: string
+          outcome_snapshot: NonNullable<Json>
+          send_status: string
+          sent_at: string | null
+          source_id: string | null
+          source_table: string | null
+          space_id: string
+          stage_snapshot: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          attempts?: number
+          attribution_snapshot?: Json | null
+          cancelled_at?: string | null
+          cancelled_reason?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          dedupe_key: string
+          event_id?: string
+          event_name: string
+          id?: string
+          last_error?: string | null
+          lead_id?: string | null
+          meta_event_name?: string | null
+          next_attempt_at?: string | null
+          occurred_at?: string
+          outcome_snapshot?: NonNullable<Json>
+          send_status?: string
+          sent_at?: string | null
+          source_id?: string | null
+          source_table?: string | null
+          space_id: string
+          stage_snapshot?: string | null
+          updated_at?: string
+        }
+        Update: {
+          actor?: string | null
+          attempts?: number
+          attribution_snapshot?: Json | null
+          cancelled_at?: string | null
+          cancelled_reason?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          dedupe_key?: string
+          event_id?: string
+          event_name?: string
+          id?: string
+          last_error?: string | null
+          lead_id?: string | null
+          meta_event_name?: string | null
+          next_attempt_at?: string | null
+          occurred_at?: string
+          outcome_snapshot?: NonNullable<Json>
+          send_status?: string
+          sent_at?: string | null
+          source_id?: string | null
+          source_table?: string | null
+          space_id?: string
+          stage_snapshot?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversion_events_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversion_events_space_id_fkey"
             columns: ["space_id"]
             isOneToOne: false
             referencedRelation: "spaces"
@@ -1300,6 +1515,91 @@ export type Database = {
         }
         Relationships: []
       }
+      lead_attribution_touches: {
+        Row: {
+          ad_id: string | null
+          body: string | null
+          campaign_label: string | null
+          channel: string
+          conversation_id: string | null
+          created_at: string
+          ctwa_clid: string | null
+          first_seen_at: string
+          headline: string | null
+          id: string
+          keyword: string | null
+          last_seen_at: string
+          lead_id: string
+          raw_referral: Json | null
+          segment_label: string | null
+          source_message_id: string | null
+          source_method: string
+          source_type: string | null
+          source_url: string | null
+          space_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          ad_id?: string | null
+          body?: string | null
+          campaign_label?: string | null
+          channel?: string
+          conversation_id?: string | null
+          created_at?: string
+          ctwa_clid?: string | null
+          first_seen_at?: string
+          headline?: string | null
+          id?: string
+          keyword?: string | null
+          last_seen_at?: string
+          lead_id: string
+          raw_referral?: Json | null
+          segment_label?: string | null
+          source_message_id?: string | null
+          source_method: string
+          source_type?: string | null
+          source_url?: string | null
+          space_id: string
+        }
+        Update: {
+          ad_id?: string | null
+          body?: string | null
+          campaign_label?: string | null
+          channel?: string
+          conversation_id?: string | null
+          created_at?: string
+          ctwa_clid?: string | null
+          first_seen_at?: string
+          headline?: string | null
+          id?: string
+          keyword?: string | null
+          last_seen_at?: string
+          lead_id?: string
+          raw_referral?: Json | null
+          segment_label?: string | null
+          source_message_id?: string | null
+          source_method?: string
+          source_type?: string | null
+          source_url?: string | null
+          space_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_attribution_touches_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_attribution_touches_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lead_notes: {
         Row: {
           author_label: string | null
@@ -1409,7 +1709,11 @@ export type Database = {
           custom_values: NonNullable<Json>
           document_received: boolean
           financial_alignment: string | null
+          first_touch: Json | null
+          first_touch_at: string | null
           id: string
+          last_touch: Json | null
+          last_touch_at: string | null
           lead_name: string | null
           next_action: string | null
           next_action_at: string | null
@@ -1441,7 +1745,11 @@ export type Database = {
           custom_values?: NonNullable<Json>
           document_received?: boolean
           financial_alignment?: string | null
+          first_touch?: Json | null
+          first_touch_at?: string | null
           id?: string
+          last_touch?: Json | null
+          last_touch_at?: string | null
           lead_name?: string | null
           next_action?: string | null
           next_action_at?: string | null
@@ -1472,7 +1780,11 @@ export type Database = {
           custom_values?: NonNullable<Json>
           document_received?: boolean
           financial_alignment?: string | null
+          first_touch?: Json | null
+          first_touch_at?: string | null
           id?: string
+          last_touch?: Json | null
+          last_touch_at?: string | null
           lead_name?: string | null
           next_action?: string | null
           next_action_at?: string | null
@@ -2210,6 +2522,111 @@ export type Database = {
             foreignKeyName: "scheduled_messages_space_id_fkey"
             columns: ["space_id"]
             isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      space_client_portal: {
+        Row: {
+          branding: NonNullable<Json>
+          created_at: string
+          dispute_window_days: number
+          monthly_goal: number
+          plan_flags: NonNullable<Json>
+          space_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          branding?: NonNullable<Json>
+          created_at?: string
+          dispute_window_days?: number
+          monthly_goal?: number
+          plan_flags?: NonNullable<Json>
+          space_id: string
+          updated_at?: string
+        }
+        Update: {
+          branding?: NonNullable<Json>
+          created_at?: string
+          dispute_window_days?: number
+          monthly_goal?: number
+          plan_flags?: NonNullable<Json>
+          space_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "space_client_portal_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: true
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      space_conversion_settings: {
+        Row: {
+          access_token: string | null
+          capture_enabled: boolean
+          created_at: string
+          dataset_id: string | null
+          dry_run: boolean
+          event_mapping: NonNullable<Json>
+          hashed_fallback_consent: boolean
+          hashed_fallback_enabled: boolean
+          keyword_mapping: NonNullable<Json>
+          max_attempts: number
+          page_id: string | null
+          send_enabled: boolean
+          space_id: string
+          test_event_code: string | null
+          updated_at: string
+          whatsapp_business_account_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          access_token?: string | null
+          capture_enabled?: boolean
+          created_at?: string
+          dataset_id?: string | null
+          dry_run?: boolean
+          event_mapping?: NonNullable<Json>
+          hashed_fallback_consent?: boolean
+          hashed_fallback_enabled?: boolean
+          keyword_mapping?: NonNullable<Json>
+          max_attempts?: number
+          page_id?: string | null
+          send_enabled?: boolean
+          space_id: string
+          test_event_code?: string | null
+          updated_at?: string
+          whatsapp_business_account_id?: string | null
+        }
+        Update: {
+          access_token?: string | null
+          capture_enabled?: boolean
+          created_at?: string
+          dataset_id?: string | null
+          dry_run?: boolean
+          event_mapping?: NonNullable<Json>
+          hashed_fallback_consent?: boolean
+          hashed_fallback_enabled?: boolean
+          keyword_mapping?: NonNullable<Json>
+          max_attempts?: number
+          page_id?: string | null
+          send_enabled?: boolean
+          space_id?: string
+          test_event_code?: string | null
+          updated_at?: string
+          whatsapp_business_account_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "space_conversion_settings_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: true
             referencedRelation: "spaces"
             referencedColumns: ["id"]
           },
@@ -3064,7 +3481,7 @@ export type Database = {
       phone_key: { Args: { p: string }; Returns: string }
     }
     Enums: {
-      app_role: "super_admin" | "admin" | "agent"
+      app_role: "super_admin" | "admin" | "agent" | "client"
       space_status: "active" | "suspended"
     }
     CompositeTypes: {
@@ -3193,7 +3610,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["super_admin", "admin", "agent"],
+      app_role: ["super_admin", "admin", "agent", "client"],
       space_status: ["active", "suspended"],
     },
   },

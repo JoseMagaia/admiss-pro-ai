@@ -17,6 +17,13 @@ Hierarchy: Platform -> Space (tenant) -> Channel/Inbox (`chatwoot_workspaces`, s
 - Tenant isolation: every new table is in `TENANT_TABLES` and has space-member RLS.
 - Rollback: new tabs sit behind the Space flag `workspace_v2`; old tabs and columns are untouched.
 
+## Current request — Inbox polish and schema parity
+- [x] Add the conversion attribution/outbox and client-portal schema from the existing feature migrations.
+- [x] Add indexes for the new portal foreign-key lookups.
+- [ ] Enable the conversation-start conversion event and set the worker to four checks per day (user-selected cadence).
+- [ ] Compact Inbox rows, toolbar, conversation actions and lead summary without changing lead, booking, ticket or workflow behavior.
+- [ ] Verify desktop/mobile layouts with long synthetic text and save before/after screenshots; do not publish.
+
 ## Phase 1 — quick wins
 - [x] Record details panel loads for every record (was limited to the first 1,000)
 - [x] Log activity / Record outcome where work happens (queue, record, pipeline card, agenda row, chat)
