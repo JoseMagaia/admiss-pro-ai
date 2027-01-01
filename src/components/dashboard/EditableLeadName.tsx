@@ -51,7 +51,7 @@ export function EditableLeadName({ phone, name, className }: { phone: string; na
   }
   return (
     <span className={cn("group/name inline-flex items-center gap-1", className)}>
-      <span>{name ?? phone}</span>
+      <span className="min-w-0 truncate" title={name ?? phone}>{name ?? phone}</span>
       {canEdit && (
         <button
           type="button"

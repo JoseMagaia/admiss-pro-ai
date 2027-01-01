@@ -135,6 +135,7 @@ type ConversationRow = {
 };
 
 type LeadIdentityRow = {
+  id: string;
   phone_number: string;
   lead_name: string | null;
   qualification_status?: string | null;
@@ -143,6 +144,7 @@ type LeadIdentityRow = {
 };
 
 type MessageThread = {
+  lead_id: string | null;
   phone_number: string;
   lead_name: string | null;
   human_takeover: boolean | null;
@@ -181,6 +183,7 @@ function mergeThread(
 ) {
   const existing = threads.get(phone) ?? {
     phone_number: phone,
+    lead_id: null,
     lead_name: null,
     human_takeover: null,
     status: null,
@@ -285,13 +288,14 @@ export const listMessageThreads = createServerFn({ method: "POST" })
       }
 
       const [{ data: phoneLeads }, { data: nameLeads }, { data: phoneConvs }] = await Promise.all([
-        db.from("leads").select("phone_number, lead_name, qualification_status, source, tags").ilike("phone_number", `%${search}%`).limit(200),
-        db.from("leads").select("phone_number, lead_name, qualification_status, source, tags").ilike("lead_name", `%${search}%`).limit(200),
+        db.from("leads").select("id, phone_number, lead_name, qualification_status, source, tags").ilike("phone_number", `%${search}%`).limit(200),
+        db.from("leads").select("id, phone_number, lead_name, qualification_status, source, tags").ilike("lead_name", `%${search}%`).limit(200),
         db.from("conversations").select("phone_number, human_takeover, status, updated_at").ilike("phone_number", `%${search}%`).limit(200),
       ]);
 
       for (const lead of ([...(phoneLeads ?? []), ...(nameLeads ?? [])] as LeadIdentityRow[])) {
         mergeThread(threads, lead.phone_number, {
+          lead_id: lead.id,
           lead_name: lead.lead_name ?? null,
           stage: lead.qualification_status ?? null,
           source: lead.source ?? null,
@@ -349,7 +353,7 @@ export const listMessageThreads = createServerFn({ method: "POST" })
         db.from("conversations").select("phone_number, human_takeover, status, updated_at").in("phone_number", phones),
         db
           .from("leads")
-          .select("phone_number, lead_name, qualification_status, source, tags")
+          .select("id, phone_number, lead_name, qualification_status, source, tags")
           .in("phone_number", phones),
         db
           .from("appointments")
@@ -369,6 +373,7 @@ export const listMessageThreads = createServerFn({ method: "POST" })
       }
       for (const lead of ((leadRows as LeadIdentityRow[] | null) ?? [])) {
         mergeThread(threads, lead.phone_number, {
+          lead_id: lead.id,
           lead_name: lead.lead_name ?? null,
           stage: lead.qualification_status ?? null,
           source: lead.source ?? null,

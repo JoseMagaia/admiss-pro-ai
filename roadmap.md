@@ -20,8 +20,8 @@ Hierarchy: Platform -> Space (tenant) -> Channel/Inbox (`chatwoot_workspaces`, s
 ## Current request — Inbox polish and schema parity
 - [x] Add the conversion attribution/outbox and client-portal schema from the existing feature migrations.
 - [x] Add indexes for the new portal foreign-key lookups.
-- [ ] Enable the conversation-start conversion event and set the worker to four checks per day (user-selected cadence).
-- [ ] Compact Inbox rows, toolbar, conversation actions and lead summary without changing lead, booking, ticket or workflow behavior.
+- [x] Enable the conversation-start conversion event and set the worker to four checks per day (user-selected cadence).
+- [x] Compact Inbox rows, toolbar, conversation actions and lead summary without changing lead, booking, ticket or workflow behavior.
 - [ ] Verify desktop/mobile layouts with long synthetic text and save before/after screenshots; do not publish.
 
 ## Phase 1 — quick wins

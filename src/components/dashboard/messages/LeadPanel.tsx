@@ -12,12 +12,15 @@ import {
   Mail,
   Calendar,
   Tag as TagIcon,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { EditableLeadName } from "@/components/dashboard/EditableLeadName";
 import { StageBadge } from "@/components/dashboard/StageBadge";
+import { useSpace } from "@/components/dashboard/space/SpaceProvider";
 import { getLeadPanel, addLeadNote, deleteLeadNote } from "@/lib/lead-panel.functions";
 
 /** Right-hand context panel: lead profile, running notes and full activity history. */
@@ -25,6 +28,8 @@ export function LeadPanel({ phone }: { phone: string }) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<"info" | "notes" | "history">("info");
   const [note, setNote] = useState("");
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const space = useSpace();
 
   const panelFn = useServerFn(getLeadPanel);
   const addFn = useServerFn(addLeadNote);
@@ -60,7 +65,7 @@ export function LeadPanel({ phone }: { phone: string }) {
     value ? (
       <div key={label} className="flex justify-between gap-3 py-1 text-xs">
         <span className="text-muted-foreground">{label}</span>
-        <span className="max-w-[60%] truncate text-right font-medium">{String(value)}</span>
+        <span className="max-w-[60%] min-w-0 truncate text-right font-medium" title={String(value)}>{String(value)}</span>
       </div>
     ) : null;
 
@@ -70,30 +75,41 @@ export function LeadPanel({ phone }: { phone: string }) {
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-xl font-semibold text-primary">
           {(String(lead?.lead_name ?? phone) || "?").trim().charAt(0).toUpperCase()}
         </div>
-        <div className="text-sm font-semibold">
-          {lead ? <EditableLeadName phone={phone} name={(lead.lead_name as string | null) ?? null} /> : "Unknown lead"}
+        <div className="min-w-0 max-w-full truncate text-sm font-semibold" title={String(lead?.lead_name ?? phone)}>
+          {lead ? <EditableLeadName phone={phone} name={(lead.lead_name as string | null) ?? null} className="max-w-full truncate" /> : "Unknown lead"}
         </div>
-        <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Phone className="h-3 w-3" /> {phone}
+        <p className="flex max-w-full items-center gap-1 truncate text-xs text-muted-foreground" title={phone}>
+          <Phone className="h-3 w-3 shrink-0" /> <span className="truncate">{phone}</span>
         </p>
         {/* Visual summary: stage, next booking and origin at a glance. */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5">
-          {lead?.qualification_status && <StageBadge stage={String(lead.qualification_status)} className="px-2 py-0.5 text-[10px]" />}
+        <div className="grid w-full grid-cols-2 gap-1.5">
+          {lead?.qualification_status && (
+            <div className="min-w-0 rounded-lg bg-muted/50 px-2 py-1.5">
+              <p className="truncate text-[9px] uppercase tracking-wide text-muted-foreground">{space.t("inbox.stage")}</p>
+              <div className="mt-0.5 min-w-0 truncate"><StageBadge stage={String(lead.qualification_status)} className="max-w-full truncate px-2 py-0.5 text-[10px]" /></div>
+            </div>
+          )}
           {data?.next_appointment?.appointment_date && (
-            <span className="flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
-              <Calendar className="h-3 w-3" />
-              {new Date(String(data.next_appointment.appointment_date)).toLocaleString(undefined, {
+            <div className="min-w-0 rounded-lg bg-muted/50 px-2 py-1.5" title={new Date(String(data.next_appointment.appointment_date)).toLocaleString()}>
+              <p className="truncate text-[9px] uppercase tracking-wide text-muted-foreground">{space.t("inbox.next_booking")}</p>
+              <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[10px] font-medium">
+                <Calendar className="h-3 w-3 shrink-0 text-primary" />
+                <span className="truncate">{new Date(String(data.next_appointment.appointment_date)).toLocaleString(undefined, {
                 day: "numeric",
                 month: "short",
                 hour: "2-digit",
                 minute: "2-digit",
-              })}
-            </span>
+                })}</span>
+              </p>
+            </div>
           )}
           {lead?.source && (
-            <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-              <TagIcon className="h-3 w-3" /> {String(lead.source)}
-            </span>
+            <div className="min-w-0 rounded-lg bg-muted/50 px-2 py-1.5" title={String(lead.source)}>
+              <p className="truncate text-[9px] uppercase tracking-wide text-muted-foreground">{space.t("f.source")}</p>
+              <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[10px] font-medium">
+                <TagIcon className="h-3 w-3 shrink-0 text-muted-foreground" /> <span className="truncate">{String(lead.source)}</span>
+              </p>
+            </div>
           )}
         </div>
       </div>
@@ -139,17 +155,20 @@ export function LeadPanel({ phone }: { phone: string }) {
             {field("Financial", lead?.financial_alignment)}
             {field("Created", lead?.created_at ? new Date(String(lead.created_at)).toLocaleString() : null)}
             {lead?.tags && String(lead.tags) !== "[]" && (
-              <div className="flex items-start gap-2 py-2 text-xs">
+              <div className="flex min-w-0 items-start gap-2 py-2 text-xs">
                 <TagIcon className="mt-0.5 h-3 w-3 text-muted-foreground" />
-                <span className="font-medium">{String(lead.tags).replace(/[[\]"]/g, "")}</span>
+                <span className="min-w-0 truncate font-medium" title={String(lead.tags).replace(/[[\]"]/g, "")}>{String(lead.tags).replace(/[[\]"]/g, "")}</span>
               </div>
             )}
             {lead?.notes && (
-              <div className="py-2 text-xs">
+              <div className="min-w-0 py-2 text-xs">
                 <p className="mb-1 flex items-center gap-1 text-muted-foreground">
-                  <Mail className="h-3 w-3" /> Lead summary
+                  <Mail className="h-3 w-3" /> {space.t("inbox.lead_summary")}
                 </p>
-                <p className="whitespace-pre-wrap">{String(lead.notes)}</p>
+                <p className={cn("whitespace-pre-wrap break-words", !summaryExpanded && "line-clamp-3")} title={summaryExpanded ? undefined : String(lead.notes)}>{String(lead.notes)}</p>
+                <button type="button" className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-primary" onClick={() => setSummaryExpanded((v) => !v)}>
+                  {summaryExpanded ? <>{space.t("inbox.show_less")} <ChevronUp className="h-3 w-3" /></> : <>{space.t("inbox.show_more")} <ChevronDown className="h-3 w-3" /></>}
+                </button>
               </div>
             )}
           </div>

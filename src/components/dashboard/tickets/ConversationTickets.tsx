@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Ticket as TicketIcon, Plus, Loader2, CheckCircle2 } from "lucide-react";
@@ -37,7 +37,7 @@ interface TicketRow {
   tags: string[] | null;
 }
 
-export function ConversationTickets({ phone }: { phone: string }) {
+export function ConversationTickets({ phone, trigger }: { phone: string; trigger?: ReactNode }) {
   const qc = useQueryClient();
   const ticketsFn = useServerFn(listTickets);
   const queuesFn = useServerFn(listQueues);
@@ -123,7 +123,7 @@ export function ConversationTickets({ phone }: { phone: string }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <Button size="sm" variant="outline" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => setOpen(true)}>
-        <Plus className="h-3.5 w-3.5" /> New ticket
+        {trigger ?? <><Plus className="h-3.5 w-3.5" /> New ticket</>}
       </Button>
 
       {open_tickets.map((t) => (

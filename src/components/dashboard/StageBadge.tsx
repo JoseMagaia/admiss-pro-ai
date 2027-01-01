@@ -22,7 +22,7 @@ export function StageBadge({ stage, className }: { stage: string; className?: st
         className,
       )}
     >
-      {stageLabel(stage)}
+      <span className="min-w-0 truncate">{stageLabel(stage)}</span>
     </span>
   );
 }

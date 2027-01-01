@@ -118,6 +118,7 @@ function Dashboard() {
     setGlobalQuery("");
     setTab("messages");
   }, [navigate]);
+  const openBookings = useCallback(() => setTab("bookings"), []);
 
   if (loading) {
     return (
@@ -158,7 +159,7 @@ function Dashboard() {
 
 
   return (
-    <DashboardNavProvider value={{ openConversation, globalQuery }}>
+    <DashboardNavProvider value={{ openConversation, openBookings, globalQuery }}>
     <WorkspaceHost recordId={search.record ?? null} onRecordChange={setRecord}>
     <div className="flex min-h-screen bg-background">
       {/* Sidebar */}
@@ -281,11 +282,13 @@ function Dashboard() {
             <h1 className="font-display text-2xl font-bold">
               {tabLabel(ALL_TABS.find((x) => x.id === activeTab) ?? { id: activeTab, label: activeTab })}
             </h1>
-            <p className="text-sm text-muted-foreground">
-              {activeTab === "today" ? space.t("today.subtitle") : brand.tagline}
-            </p>
+            {activeTab !== "messages" && (
+              <p className="text-sm text-muted-foreground">
+                {activeTab === "today" ? space.t("today.subtitle") : brand.tagline}
+              </p>
+            )}
             </div>
-            {!suspended && (
+            {!suspended && activeTab !== "messages" && (
               <GlobalLeadSearch
                 onOpen={openConversation}
                 value={globalQuery}

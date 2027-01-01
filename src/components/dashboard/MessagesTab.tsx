@@ -10,7 +10,6 @@ import {
   UserCog,
   Send,
   Clock,
-  Calendar,
   Tag,
   X,
   Loader2,
@@ -29,13 +28,19 @@ import {
   RefreshCw,
   PanelRightOpen,
   PanelRightClose,
+  MoreHorizontal,
+  Filter,
+  PhoneCall,
+  MessageCircle,
+  CalendarPlus,
+  ClipboardCheck,
+  Workflow as WorkflowIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { resolveAudioFormat } from "@/lib/audio/formats";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -77,6 +82,14 @@ import { LeadWorkflowManager } from "./LeadWorkflowManager";
 import { ConversationTickets } from "./tickets/ConversationTickets";
 import { cn } from "@/lib/utils";
 import { useDashboardNav } from "@/lib/dashboard-nav";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 /** Compare phone numbers by their digits only, ignoring +, spaces, dashes, etc. */
 const digitsOnly = (p: string) => (p ?? "").replace(/\D/g, "");
@@ -144,6 +157,8 @@ interface MessageThread {
   match_sender: string | null;
   stage: string | null;
   source: string | null;
+  lead_id: string | null;
+  tags: string[];
   next_appointment_at: string | null;
 }
 
@@ -295,7 +310,7 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
   const [recording, setRecording] = useState(false);
 
 
-  const { globalQuery = "" } = useDashboardNav();
+  const { globalQuery = "", openBookings } = useDashboardNav();
   const threadSearch = (globalQuery.trim() || search).trim();
   const threadPageSize = 30;
   const threadQuery = useInfiniteQuery({
@@ -421,6 +436,8 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
   const activeMsgs = ((activeData as { messages?: Message[] } | undefined)?.messages ?? []) as Message[];
   const activeConv = (activeData as { conversation?: Conversation | null } | undefined)?.conversation ?? null;
   const activePhone = (activeData as { phone?: string } | undefined)?.phone ?? active;
+  const activeThread = threads.find((t) => digitsOnly(t.phone_number) === activeDigits) ?? null;
+  const activeName = activeThread?.lead_name ?? activePhone ?? "";
   const takeover = activeConv?.human_takeover ?? false;
   const recordActions = useRecordActions();
   const space = useSpace();
@@ -681,40 +698,68 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
           active ? "hidden" : "flex",
         )}
       >
-        <div className="space-y-2 border-b p-3">
-          <div className="relative">
+        <div className="border-b p-3">
+          <div className="flex min-w-0 items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder={space.t("common.search")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
+              className="h-9 min-w-0 pl-9"
+              aria-label={space.t("common.search")}
             />
           </div>
-          {/* Minimal filter: only "Awaiting reply" toggle */}
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={responderFilter === "unread_lead"}
-              onChange={(e) => setResponderFilter(e.target.checked ? "unread_lead" : "all")}
-              className="h-4 w-4 rounded border-border"
-            />
-            <span>{space.t("inbox.awaiting")}</span>
-          </label>
-          <div className="flex gap-1">
-            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setNewOpen(true)}>
-              <Plus className="h-4 w-4" />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="gap-1.5"
-              onClick={() => syncMutation.mutate()}
-              disabled={syncMutation.isPending}
-            >
-              {syncMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            </Button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button size="sm" variant={responderFilter === "all" ? "outline" : "secondary"} className="h-9 shrink-0 gap-1.5 px-2.5">
+                <Filter className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{space.t("inbox.filters")}</span>
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-64 space-y-3">
+              <p className="text-sm font-semibold">{space.t("inbox.filters")}</p>
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={responderFilter === "unread_lead"}
+                  onChange={(e) => setResponderFilter(e.target.checked ? "unread_lead" : "all")}
+                  className="h-4 w-4 rounded border-border"
+                />
+                <span>{space.t("inbox.awaiting")}</span>
+              </label>
+            </PopoverContent>
+          </Popover>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="icon" variant="outline" className="h-9 w-9 shrink-0" aria-label={space.t("nav.more")}>
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setNewOpen(true)}>
+                <Plus className="h-4 w-4" /> {space.t("a.new_conversation")}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={syncMutation.isPending} onSelect={() => syncMutation.mutate()}>
+                {syncMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                {space.t("a.sync_inbox")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           </div>
+          {responderFilter === "unread_lead" && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setResponderFilter("all")}
+                className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-primary/10 px-2 text-[10px] font-medium text-primary"
+                aria-label={`${space.t("inbox.awaiting")} — ${space.t("a.close")}`}
+              >
+                <span className="max-w-[180px] truncate">{space.t("inbox.awaiting")}</span>
+                <X className="h-3 w-3 shrink-0" />
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -728,11 +773,11 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                 key={c.phone_number}
                 onClick={() => setActive(c.phone_number)}
                 className={cn(
-                  "flex w-full items-start gap-2.5 border-b px-3 py-2.5 text-left transition-colors hover:bg-muted/40",
+                  "grid h-[88px] w-full grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2 border-b px-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-primary",
                   activeDigits === digitsOnly(c.phone_number) && "bg-primary/5",
                 )}
               >
-                <span className="relative mt-0.5">
+                <span className="relative shrink-0">
                   <ThreadAvatar name={name} />
                   {unread && (
                     <span
@@ -741,62 +786,41 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                     />
                   )}
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate text-sm font-semibold">{name}</span>
-                      {c.human_takeover && (
-                        <span className="shrink-0 rounded-full bg-accent/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-accent-foreground">
-                          Human
-                        </span>
-                      )}
-                    </span>
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                        waiting === "late"
-                          ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
-                          : waiting === "warn"
-                            ? "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                            : "text-muted-foreground",
-                      )}
-                      title={waiting ? space.t("inbox.waiting_for", { time: relTime(c.last_message_at) }) : undefined}
-                    >
-                      {relTime(c.last_message_at ?? c.conversation_updated_at)}
-                    </span>
+                <span className="flex min-h-0 min-w-0 flex-col justify-center gap-1">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={name}>{name}</span>
+                    {c.human_takeover && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title="Human takeover" />}
                   </span>
-                  <span className="line-clamp-1 text-xs text-muted-foreground">
+                  <span className="line-clamp-2 min-w-0 break-words text-xs leading-4 text-muted-foreground" title={preview}>
                     {c.match_message_content ? (
                       <>
-                        <span className="mr-1 rounded bg-muted px-1 py-0.5 text-[9px] font-semibold uppercase">
-                          {c.match_sender === "lead" ? String(space.cfg.terminology.record ?? "Lead") : c.match_sender === "ai" ? "AI" : "Agent"}
-                        </span>
-                        <MatchSnippet text={preview} term={threadSearch} />
+                        <span className="mr-1 text-[9px] font-semibold uppercase">
+                          {c.match_sender === "lead" ? String(space.cfg.terminology.record ?? "Lead") : c.match_sender === "ai" ? "AI" : "Agent"}:
+                        </span><MatchSnippet text={preview} term={threadSearch} />
                       </>
                     ) : (
                       preview
                     )}
                   </span>
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    {c.stage && <StageBadge stage={c.stage} className="px-2 py-0.5 text-[10px]" />}
-                    {c.next_appointment_at && (
-                      <span className="flex items-center gap-1 rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
-                        <Calendar className="h-3 w-3" />
-                        {space.t("inbox.booked_chip", {
-                          date: new Date(c.next_appointment_at).toLocaleDateString(space.cfg.locale, {
-                            day: "numeric",
-                            month: "short",
-                          }),
-                        })}
-                      </span>
-                    )}
-                    {c.source && (
-                      <span className="flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        <Tag className="h-2.5 w-2.5" />
-                        {c.source}
+                  <span className="flex h-5 min-w-0 items-center gap-1">
+                    {c.stage && <StageBadge stage={c.stage} className="h-5 max-w-[118px] truncate px-1.5 py-0 text-[9px]" />}
+                    {c.tags.length > 0 && (
+                      <span className="inline-flex h-5 min-w-0 max-w-[112px] items-center gap-1 rounded-full bg-muted px-1.5 text-[9px] font-medium text-muted-foreground" title={c.tags.join(", ")}>
+                        <Tag className="h-2.5 w-2.5 shrink-0" />
+                        <span className="min-w-0 truncate">{c.tags[0]}</span>
+                        {c.tags.length > 1 && <span className="shrink-0">+{c.tags.length - 1}</span>}
                       </span>
                     )}
                   </span>
+                </span>
+                <span className="flex w-9 shrink-0 flex-col items-end gap-1 self-start pt-1">
+                  <span
+                    className={cn(
+                      "inline-flex h-5 min-w-7 items-center justify-center rounded-full px-1 text-[10px] font-semibold",
+                      unread ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : waiting === "late" ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300" : waiting === "warn" ? "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300" : "text-muted-foreground",
+                    )}
+                    title={waiting ? space.t("inbox.waiting_for", { time: relTime(c.last_message_at) }) : undefined}
+                  >{relTime(c.last_message_at ?? c.conversation_updated_at)}</span>
                 </span>
               </button>
             );
@@ -842,9 +866,9 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
       >
         {active ? (
           <>
-            <div className="border-b px-3 py-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-2.5">
+            <div className="space-y-2 border-b px-3 py-2">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2">
                   <button
                     onClick={() => setActive(null)}
                     className="-ml-1 shrink-0 rounded-md p-1 hover:bg-muted md:hidden"
@@ -852,93 +876,79 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                   >
                     <ArrowLeft className="h-5 w-5 text-muted-foreground" />
                   </button>
-                  <ThreadAvatar
-                    name={
-                      threads.find((t) => digitsOnly(t.phone_number) === activeDigits)?.lead_name ?? active
-                    }
-                  />
+                  <ThreadAvatar name={activeName} />
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-semibold">
-                      {threads.find((t) => digitsOnly(t.phone_number) === activeDigits)?.lead_name ?? active}
-                    </span>
-                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      {activePhone}
-                      {(() => {
-                        const th = threads.find((t) => digitsOnly(t.phone_number) === activeDigits);
-                        return th?.stage ? <StageBadge stage={th.stage} className="px-1.5 py-0 text-[9px]" /> : null;
-                      })()}
-                      {(() => {
-                        const th = threads.find((t) => digitsOnly(t.phone_number) === activeDigits);
-                        return th?.next_appointment_at ? (
-                          <span className="flex items-center gap-0.5 rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] font-semibold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
-                            <Calendar className="h-2.5 w-2.5" />
-                            {new Date(th.next_appointment_at).toLocaleDateString(space.cfg.locale, {
-                              day: "numeric",
-                              month: "short",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
-                        ) : null;
-                      })()}
-                    </span>
+                    <span className="max-w-full truncate text-sm font-semibold" title={activeName}>{activeName}</span>
+                    <span className="truncate text-xs text-muted-foreground" title={activePhone ?? ""}>{activePhone}</span>
                   </span>
                 </span>
-                {/* AI toggle — always visible and easy to tap on mobile. */}
-                <span className="flex shrink-0 items-center gap-2">
-                <label className="flex shrink-0 items-center gap-1.5 rounded-full border bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground">
-                  {takeover ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                  AI {takeover ? "paused" : "active"}
-                  <Switch
-                    checked={!takeover}
-                    onCheckedChange={(v) => toggleTakeover.mutate(!v)}
-                    disabled={toggleTakeover.isPending}
-                  />
-                </label>
-                {activePhone && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 gap-1 px-2 text-xs"
-                    onClick={() => recordActions.openRecordByPhone(activePhone)}
-                  >
-                    <ClipboardList className="h-3.5 w-3.5" /> {space.t("a.open_record")}
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => setPanelOpen((v) => !v)}
-                  title={panelOpen ? "Hide lead details" : "Show lead details"}
-                >
-                  {panelOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
-                </Button>
-                </span>
-              </div>
-              {activePhone && <ConversationTickets phone={activePhone} />}
-              {/* Workflow controls — own row so they stay reachable on small screens. */}
-              {canPause && activePhone && (
-                <div className="mt-2 flex items-center gap-2 overflow-x-auto pb-0.5">
-                  <LeadWorkflowManager phone={activePhone} />
-                  {workflowState && (
-                    <Button
-                      size="sm"
-                      variant={workflowState === "paused" ? "default" : "outline"}
-                      className="h-8 shrink-0 gap-1 px-2.5 text-xs"
-                      disabled={pauseWorkflow.isPending}
-                      onClick={() => pauseWorkflow.mutate(workflowState !== "paused")}
-                    >
-                      {workflowState === "paused" ? (
-                        <Play className="h-3.5 w-3.5" />
-                      ) : (
-                        <Pause className="h-3.5 w-3.5" />
-                      )}
-                      {workflowState === "paused" ? "Resume workflow" : "Pause workflow"}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon" variant="ghost" className="h-9 w-9 shrink-0" aria-label={space.t("nav.more")}>
+                      <MoreHorizontal className="h-4 w-4" />
                     </Button>
-                  )}
-                </div>
-              )}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="max-h-[80vh] w-64 overflow-y-auto">
+                    <DropdownMenuItem disabled={toggleTakeover.isPending} onSelect={() => toggleTakeover.mutate(!takeover)}>
+                      {takeover ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                      {takeover ? "Resume AI" : "Pause AI"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => activePhone && recordActions.openRecordByPhone(activePhone)}>
+                      <ClipboardList className="h-4 w-4" /> {space.t("a.open_record", { record: String(space.cfg.terminology.record ?? "record") })}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setPanelOpen((v) => !v)}>
+                      {panelOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+                      {panelOpen ? "Hide lead details" : "Show lead details"}
+                    </DropdownMenuItem>
+                    {canPause && activePhone && workflowState && (
+                      <DropdownMenuItem disabled={pauseWorkflow.isPending} onSelect={() => pauseWorkflow.mutate(workflowState !== "paused")}>
+                        {workflowState === "paused" ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                        {workflowState === "paused" ? "Resume workflow" : "Pause workflow"}
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuSeparator />
+                    {activePhone && canPause && (
+                      <div className="space-y-2 px-1 py-1">
+                        <LeadWorkflowManager
+                          phone={activePhone}
+                          trigger={<Button size="sm" variant="outline" className="h-8 w-full justify-start gap-2 px-2 text-xs"><WorkflowIcon className="h-3.5 w-3.5" /> Workflows</Button>}
+                        />
+                      </div>
+                    )}
+                    {activePhone && (
+                      <div className="space-y-2 px-1 py-1">
+                        <ConversationTickets
+                          phone={activePhone}
+                          trigger={<span className="flex items-center gap-2"><MessageSquare className="h-3.5 w-3.5" /> Tickets</span>}
+                        />
+                      </div>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
+                {activePhone && (
+                  <>
+                    <Button asChild size="sm" variant="outline" className="h-8 min-w-0 gap-1 px-2 text-xs">
+                      <a href={`tel:${activePhone}`}><PhoneCall className="h-3.5 w-3.5 shrink-0" />{space.t("a.call")}</a>
+                    </Button>
+                    <Button asChild size="sm" variant="outline" className="h-8 min-w-0 gap-1 px-2 text-xs">
+                      <a href={`https://wa.me/${digitsOnly(activePhone)}`} target="_blank" rel="noreferrer"><MessageCircle className="h-3.5 w-3.5 shrink-0" />{space.t("a.whatsapp")}</a>
+                    </Button>
+                  </>
+                )}
+                <Button size="sm" variant="outline" className="h-8 min-w-0 gap-1 px-2 text-xs" onClick={openBookings}>
+                  <CalendarPlus className="h-3.5 w-3.5 shrink-0" />{space.t("a.book")}
+                </Button>
+                <Button
+                  size="sm"
+                  className="h-8 min-w-0 gap-1 px-2 text-xs"
+                  disabled={!activeThread?.lead_id}
+                  onClick={() => activeThread?.lead_id && recordActions.recordOutcome({ leadId: activeThread.lead_id, name: activeName })}
+                >
+                  <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />{space.t("a.record_outcome")}
+                </Button>
+              </div>
             </div>
 
 

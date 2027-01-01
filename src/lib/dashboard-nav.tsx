@@ -3,6 +3,8 @@ import { createContext, useContext } from "react";
 export interface DashboardNav {
   /** Switch to the Messages tab and open the conversation for this phone number. */
   openConversation: (phone: string) => void;
+  /** Switch to Bookings so a team member can create or review a booking. */
+  openBookings: () => void;
   /** Header search text; each tab filters its own rows by it. */
   globalQuery?: string;
 }
@@ -24,5 +26,5 @@ export const DashboardNavProvider = DashboardNavContext.Provider;
 export function useDashboardNav(): DashboardNav {
   const ctx = useContext(DashboardNavContext);
   // Fall back to a no-op so components remain usable outside the dashboard shell.
-  return ctx ?? { openConversation: () => {}, globalQuery: "" };
+  return ctx ?? { openConversation: () => {}, openBookings: () => {}, globalQuery: "" };
 }
