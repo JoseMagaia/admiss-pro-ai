@@ -97,6 +97,7 @@ const FILTERABLE_TABS: Record<string, string> = {
 function Dashboard() {
   const { loading, profile, signOut, viewAs, exitViewAs } = useAuth();
   const [tab, setTab] = useState<TabId>("today");
+  const [bookingsOpenToSlots, setBookingsOpenToSlots] = useState(false);
   const space = useSpace();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -113,12 +114,21 @@ function Dashboard() {
   const { data: spaceCtx } = useQuery({ queryKey: ["active-space-context"], queryFn: () => spaceCtxFn() });
 
   const openConversation = useCallback((phone: string) => {
+    setBookingsOpenToSlots(false);
     void navigate({ to: ".", search: {}, replace: true });
     setPendingConversation(phone);
     setGlobalQuery("");
     setTab("messages");
   }, [navigate]);
-  const openBookings = useCallback(() => setTab("bookings"), []);
+  const openBookings = useCallback(() => {
+    setBookingsOpenToSlots(true);
+    setTab("bookings");
+  }, []);
+  const selectTab = useCallback((next: TabId) => {
+    setBookingsOpenToSlots(false);
+    setTab(next);
+  }, []);
+  const handleBookingSlotsOpened = useCallback(() => setBookingsOpenToSlots(false), []);
 
   if (loading) {
     return (
@@ -179,7 +189,7 @@ function Dashboard() {
           {tabs.map((t) => (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => selectTab(t.id)}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                 activeTab === t.id
@@ -323,7 +333,7 @@ function Dashboard() {
                 {activeTab === "conversions" && <ConversionsTab />}
                 {activeTab === "leads" && <LeadsTab />}
                 {activeTab === "messages" && <MessagesTab pendingConversation={pendingConversation} onPendingHandled={() => setPendingConversation(null)} />}
-                {activeTab === "bookings" && <BookingsTab />}
+                {activeTab === "bookings" && <BookingsTab openSlots={bookingsOpenToSlots} onSlotsOpened={handleBookingSlotsOpened} />}
                 {activeTab === "pipeline" && <PipelineTab canAdvanced={advancedAccess} />}
                 {activeTab === "meeting_outcomes" && <MeetingOutcomesTab />}
                 {activeTab === "orchestration" && <OrchestrationTab />}
@@ -353,7 +363,7 @@ function Dashboard() {
               return (
                 <button
                   key={id}
-                  onClick={() => setTab(id as TabId)}
+                  onClick={() => selectTab(id as TabId)}
                   className={cn(
                     "flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-medium",
                     activeTab === id ? "text-primary" : "text-muted-foreground",
@@ -386,7 +396,7 @@ function Dashboard() {
               <button
                 key={t.id}
                 onClick={() => {
-                  setTab(t.id);
+                  selectTab(t.id);
                   setMoreOpen(false);
                 }}
                 className={cn(

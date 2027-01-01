@@ -22,7 +22,7 @@ Hierarchy: Platform -> Space (tenant) -> Channel/Inbox (`chatwoot_workspaces`, s
 - [x] Add indexes for the new portal foreign-key lookups.
 - [x] Enable the conversation-start conversion event and set the worker to four checks per day (user-selected cadence).
 - [x] Compact Inbox rows, toolbar, conversation actions and lead summary without changing lead, booking, ticket or workflow behavior.
-- [ ] Verify desktop/mobile layouts with long synthetic text and save before/after screenshots; do not publish.
+- [x] Verify desktop/mobile layouts with long synthetic text and save before/after screenshots; do not publish.
 
 ## Phase 1 — quick wins
 - [x] Record details panel loads for every record (was limited to the first 1,000)

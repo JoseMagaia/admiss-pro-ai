@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { List, CalendarDays, Workflow, Zap, ArrowUpDown, CalendarCog, CalendarClock, RefreshCw, Link2, Video, PanelRightOpen, ClipboardCheck } from "lucide-react";
@@ -81,7 +81,7 @@ function withinRange(iso: string | null | undefined, range: string, timeZone: st
   return true;
 }
 
-export function BookingsTab() {
+export function BookingsTab({ openSlots = false, onSlotsOpened }: { openSlots?: boolean; onSlotsOpened?: () => void } = {}) {
   const qc = useQueryClient();
   const fn = useServerFn(listAppointments);
   const updateFn = useServerFn(updateAppointmentStatus);
@@ -93,6 +93,11 @@ export function BookingsTab() {
     refetchInterval: 5000,
   });
   const [view, setView] = usePersistentState<"list" | "calendar" | "slots" | "manage">("bookings.view", "list");
+  useEffect(() => {
+    if (!openSlots) return;
+    setView("slots");
+    onSlotsOpened?.();
+  }, [openSlots, onSlotsOpened, setView]);
   const [statusFilter, setStatusFilter] = usePersistentState<string>("bookings.status", "all");
   const [timeFilter, setTimeFilter] = usePersistentState<string>("bookings.time", "all");
   const [sort, setSort] = usePersistentState<string>("bookings.sort", "date_desc");
