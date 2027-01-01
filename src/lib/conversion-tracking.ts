@@ -5,11 +5,13 @@ import { LEGACY_ORDER, type StageRow } from "./chat-booking";
 import { stepOrder } from "./space/config";
 
 export type SourceMethod = "ctwa_referral" | "keyword" | "unknown";
-export type InternalEventName = "lead_submitted" | "lead_qualified" | "meeting_booked";
+export type InternalEventName = "conversation_started" | "lead_qualified" | "meeting_booked";
 export type MetaEventName = "LeadSubmitted" | "QualifiedLead" | "OrderCreated";
 
 export const META_EVENT_DEFAULTS: Record<InternalEventName, MetaEventName> = {
-  lead_submitted: "LeadSubmitted",
+  // First inbound WhatsApp conversation; Meta's LeadSubmitted is the closest
+  // business-messaging event for "the person wrote to us from the ad".
+  conversation_started: "LeadSubmitted",
   lead_qualified: "QualifiedLead",
   meeting_booked: "OrderCreated",
 };
@@ -242,6 +244,7 @@ export function isQualifiedStage(rows: StageRow[], stageKey: string | null | und
 export const qualifiedDedupeKey = (leadId: string) => `lead_qualified:${leadId}`;
 export const bookingDedupeKey = (appointmentIdOrUid: string) =>
   `meeting_booked:${appointmentIdOrUid}`;
+export const conversationStartedDedupeKey = (leadId: string) => `conversation_started:${leadId}`;
 
 export interface ConversionSettings {
   capture_enabled: boolean;
@@ -299,6 +302,8 @@ export function normalizeEmail(value: string): string {
 export interface MetaEventInput {
   event_name: string;
   occurred_at: string;
+  /** Stable outbox event id: Meta dedupes retries on (event_name, event_id). */
+  event_id?: string | null;
   ctwa_clid?: string | null;
   attribution?: {
     ctwa_clid?: string | null;
@@ -365,6 +370,9 @@ export async function buildMetaPayload(
     messaging_channel: "whatsapp",
     user_data,
   };
+  // Meta dedupes on (event_name, event_id): a retried send must not double-count.
+  const eventId = text(event.event_id ?? null, 128);
+  if (eventId) payload.event_id = eventId;
   const live = settings.send_enabled && !settings.dry_run;
   return {
     action: live ? "send" : "dry_run",
@@ -459,6 +467,8 @@ export interface ConversionReportRow {
 export interface ConversionReport {
   totals: {
     leads: number;
+    /** Cohort leads with a tracked conversation_started event (the funnel top). */
+    conversations: number;
     attributed: number;
     unknown: number;
     qualified: number;
@@ -554,9 +564,12 @@ export function computeConversionReport(input: {
 
   const qualified = new Set<string>();
   const booked = new Set<string>();
+  const conversations = new Set<string>();
   for (const e of input.events) {
     if (!e.lead_id || !cohortIds.has(e.lead_id)) continue;
-    if (e.event_name === "lead_qualified") {
+    if (e.event_name === "conversation_started") {
+      conversations.add(e.lead_id);
+    } else if (e.event_name === "lead_qualified") {
       qualified.add(e.lead_id);
     } else if (e.event_name === "meeting_booked") {
       if (e.cancelled_at) continue;
@@ -610,9 +623,13 @@ export function computeConversionReport(input: {
     }))
     .sort((a, b) => b.leads - a.leads || a.key.localeCompare(b.key));
 
+  let totalConversations = 0;
+  for (const lead of cohort) if (conversations.has(lead.id)) totalConversations++;
+
   return {
     totals: {
       leads: cohort.length,
+      conversations: totalConversations,
       attributed,
       unknown: unknown.leads,
       qualified: totalQualified,

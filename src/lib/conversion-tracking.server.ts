@@ -5,6 +5,7 @@ import {
   bookingDedupeKey,
   buildMetaPayload,
   computeConversionReport,
+  conversationStartedDedupeKey,
   DEFAULT_CONVERSION_SETTINGS,
   isQualifiedStage,
   mapMetaEventName,
@@ -233,6 +234,58 @@ async function eventLeadSnapshot(
     chatwoot_conversation_id?: string | null;
   } | null;
   return { first_touch: (l?.first_touch as AttributionTouch | null) ?? null, conversationId: null };
+}
+
+/**
+ * Emit conversation_started once per lead: the first inbound WhatsApp message. Only the live
+ * webhook path calls this, so historical leads never get a fabricated event. Never throws:
+ * a conversion failure must not break inbound message processing.
+ */
+export async function emitConversationStarted(params: {
+  db: Db;
+  leadId: string;
+  conversationId?: string | null;
+  actor?: string | null;
+  now?: Date;
+}): Promise<boolean> {
+  try {
+    const { db, leadId } = params;
+    if (!leadId) return false;
+    const settings = await loadConversionSettings(db);
+    if (!settings.capture_enabled) return false;
+
+    const { data: lead } = await db
+      .from("leads")
+      .select("id, first_touch")
+      .eq("id", leadId)
+      .maybeSingle();
+    const l = lead as { first_touch?: AttributionTouch | null } | null;
+    if (!l) return false;
+
+    const nowIso = (params.now ?? new Date()).toISOString();
+    const { error } = await db.from("conversion_events").upsert(
+      {
+        lead_id: leadId,
+        conversation_id: params.conversationId ?? null,
+        event_name: "conversation_started",
+        occurred_at: nowIso,
+        source_table: "leads",
+        source_id: leadId,
+        actor: params.actor ?? "whatsapp",
+        stage_snapshot: null,
+        outcome_snapshot: {},
+        attribution_snapshot: l.first_touch ?? null,
+        dedupe_key: conversationStartedDedupeKey(leadId),
+        meta_event_name: mapMetaEventName("conversation_started", settings.event_mapping),
+        send_status: "pending",
+      } as never,
+      { onConflict: "space_id,dedupe_key", ignoreDuplicates: true },
+    );
+    return !error;
+  } catch (e) {
+    console.error("Conversion event conversation_started skipped:", redactError(e));
+    return false;
+  }
 }
 
 /**
@@ -534,6 +587,7 @@ export async function processConversionEvents(
           {
             event_name: String(ev.event_name),
             occurred_at: String(ev.occurred_at),
+            event_id: ev.event_id ? String(ev.event_id) : null,
             ctwa_clid: attribution?.ctwa_clid ?? null,
             attribution,
           },
@@ -774,7 +828,7 @@ export async function getConversionReport(
       .select(
         "event_name, lead_id, source_id, source_table, occurred_at, cancelled_at, attribution_snapshot",
       )
-      .in("event_name", ["lead_qualified", "meeting_booked"])
+      .in("event_name", ["conversation_started", "lead_qualified", "meeting_booked"])
       .limit(50000),
     db.from("appointments").select("id, lead_id, status").limit(20000),
   ]);

@@ -1906,6 +1906,22 @@ export async function processInboundMessage(params: {
     }
   }
 
+  // Conversion tracking: the funnel top. One conversation_started per lead, emitted
+  // from the live inbound path only, after attribution so the snapshot is complete.
+  if (lead?.id) {
+    try {
+      const { emitConversationStarted } = await import("./conversion-tracking.server");
+      await emitConversationStarted({
+        db,
+        leadId: lead.id,
+        conversationId: (conv as { id?: string } | null)?.id ?? null,
+        actor: "whatsapp",
+      });
+    } catch (e) {
+      console.error("Conversion conversation_started emit failed:", (e as Error)?.message ?? e);
+    }
+  }
+
 
   // Human takeover detection.
   if (!humanTakeover && detectHumanTakeover(message)) {

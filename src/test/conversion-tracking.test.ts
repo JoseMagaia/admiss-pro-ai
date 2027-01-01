@@ -4,6 +4,7 @@ import {
   bookingDedupeKey,
   buildMetaPayload,
   computeConversionReport,
+  conversationStartedDedupeKey,
   conversionReportCsv,
   DEFAULT_CONVERSION_SETTINGS,
   earliestFirstTouch,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/conversion-tracking";
 import {
   captureInboundAttribution,
+  emitConversationStarted,
   emitMeetingBooked,
   emitQualifiedForLead,
   recordBookingCancelled,
@@ -389,6 +391,46 @@ describe("qualified stage dedupe", () => {
   });
 });
 
+describe("conversation_started (the funnel top)", () => {
+  it("emits once per lead from the inbound path, snapshotting the first touch", async () => {
+    const db = makeFakeDb({
+      leads: [{ id: "lead-1", space_id: "space-A", first_touch: touch() }],
+    });
+    expect(
+      await emitConversationStarted({ db, leadId: "lead-1", conversationId: "conv-1", now: NOW }),
+    ).toBe(true);
+    // A second inbound message must not create a second event.
+    expect(
+      await emitConversationStarted({ db, leadId: "lead-1", conversationId: "conv-1", now: NOW }),
+    ).toBe(true);
+    const events = db.tables["conversion_events"].filter(
+      (e) => e.event_name === "conversation_started",
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      dedupe_key: conversationStartedDedupeKey("lead-1"),
+      meta_event_name: "LeadSubmitted",
+      source_table: "leads",
+      source_id: "lead-1",
+      conversation_id: "conv-1",
+      actor: "whatsapp",
+    });
+    expect(events[0].attribution_snapshot).toMatchObject({ ctwa_clid: "clid-1" });
+  });
+  it("does nothing when capture is disabled or the lead is unknown", async () => {
+    const dbOff = makeFakeDb({
+      leads: [{ id: "lead-1", space_id: "space-A", first_touch: null }],
+      space_conversion_settings: [
+        { space_id: "space-A", capture_enabled: false, dry_run: true, send_enabled: false },
+      ],
+    });
+    expect(await emitConversationStarted({ db: dbOff, leadId: "lead-1", now: NOW })).toBe(false);
+    expect((dbOff.tables["conversion_events"] ?? []).length).toBe(0);
+    const dbNoLead = makeFakeDb({ leads: [] });
+    expect(await emitConversationStarted({ db: dbNoLead, leadId: "lead-9", now: NOW })).toBe(false);
+  });
+});
+
 describe("booking dedupe across Cal.com and in-chat", () => {
   it("emits meeting_booked once per appointment, even for duplicates and reschedules", async () => {
     const db = makeFakeDb({
@@ -468,16 +510,22 @@ describe("Meta payload", () => {
   };
 
   it("maps qualified to QualifiedLead and booked to OrderCreated", async () => {
+    expect(mapMetaEventName("conversation_started", {})).toBe("LeadSubmitted");
     expect(mapMetaEventName("lead_qualified", {})).toBe("QualifiedLead");
     expect(mapMetaEventName("meeting_booked", {})).toBe("OrderCreated");
-    expect(mapMetaEventName("lead_submitted", {})).toBe("LeadSubmitted");
-    const q = await buildMetaPayload(event, base, {}, NOW);
+    const q = await buildMetaPayload(
+      { ...event, event_id: "11111111-2222-3333-4444-555555555555" },
+      base,
+      {},
+      NOW,
+    );
     expect(q.action).toBe("dry_run");
     expect(q.payload).toMatchObject({
       event_name: "QualifiedLead",
       action_source: "business_messaging",
       messaging_channel: "whatsapp",
       event_time: Math.floor(NOW.getTime() / 1000),
+      event_id: "11111111-2222-3333-4444-555555555555",
       user_data: { whatsapp_business_account_id: "waba-1", ctwa_clid: "clid-1" },
     });
     const b = await buildMetaPayload({ ...event, event_name: "meeting_booked" }, base, {}, NOW);
@@ -609,6 +657,34 @@ describe("first-touch cohort reporting", () => {
   ];
   const events = [
     {
+      event_name: "conversation_started",
+      lead_id: "l1",
+      source_id: "l1",
+      source_table: "leads",
+      occurred_at: "2026-12-05T00:05:00.000Z",
+      cancelled_at: null,
+      attribution_snapshot: ads,
+    },
+    {
+      event_name: "conversation_started",
+      lead_id: "l3",
+      source_id: "l3",
+      source_table: "leads",
+      occurred_at: "2026-12-07T00:05:00.000Z",
+      cancelled_at: null,
+      attribution_snapshot: ads,
+    },
+    {
+      // l5 is outside the cohort: its conversation must not be counted.
+      event_name: "conversation_started",
+      lead_id: "l5",
+      source_id: "l5",
+      source_table: "leads",
+      occurred_at: "2026-11-01T00:05:00.000Z",
+      cancelled_at: null,
+      attribution_snapshot: ads,
+    },
+    {
       event_name: "lead_qualified",
       lead_id: "l1",
       source_id: "l1",
@@ -681,6 +757,7 @@ describe("first-touch cohort reporting", () => {
     // Totals include every lead in the cohort (unknown attribution included); unknown is also shown apart.
     expect(report.totals).toMatchObject({
       leads: 4,
+      conversations: 2,
       attributed: 3,
       unknown: 1,
       qualified: 2,

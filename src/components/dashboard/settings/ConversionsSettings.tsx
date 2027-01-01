@@ -35,6 +35,7 @@ export function ConversionsSettings() {
   const [token, setToken] = useState("");
   const [hashedEnabled, setHashedEnabled] = useState(false);
   const [hashedConsent, setHashedConsent] = useState(false);
+  const [conversationEvent, setConversationEvent] = useState("LeadSubmitted");
   const [qualifiedEvent, setQualifiedEvent] = useState("QualifiedLead");
   const [bookedEvent, setBookedEvent] = useState("OrderCreated");
   const [keywords, setKeywords] = useState("{}");
@@ -50,6 +51,7 @@ export function ConversionsSettings() {
     setTestCode(s.test_event_code ?? "");
     setHashedEnabled(s.hashed_fallback_enabled);
     setHashedConsent(s.hashed_fallback_consent);
+    setConversationEvent(s.event_mapping?.["conversation_started"] ?? "LeadSubmitted");
     setQualifiedEvent(s.event_mapping?.["lead_qualified"] ?? "QualifiedLead");
     setBookedEvent(s.event_mapping?.["meeting_booked"] ?? "OrderCreated");
     setKeywords(JSON.stringify(s.keyword_mapping ?? {}, null, 2));
@@ -76,7 +78,11 @@ export function ConversionsSettings() {
           test_event_code: testCode.trim() || null,
           hashed_fallback_enabled: hashedEnabled,
           hashed_fallback_consent: hashedConsent,
-          event_mapping: { lead_qualified: qualifiedEvent, meeting_booked: bookedEvent },
+          event_mapping: {
+            conversation_started: conversationEvent,
+            lead_qualified: qualifiedEvent,
+            meeting_booked: bookedEvent,
+          },
           keyword_mapping: parsedKeywords,
           ...(token.trim() ? { access_token: token.trim() } : {}),
         },
@@ -220,6 +226,21 @@ export function ConversionsSettings() {
               {s?.dataset_configured ? "configured" : "missing"} · WABA:{" "}
               {s?.waba_configured ? "configured" : "missing"}
             </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="conv-c">First conversation event name</Label>
+            <select
+              id="conv-c"
+              value={conversationEvent}
+              onChange={(e) => setConversationEvent(e.target.value)}
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            >
+              {META_OPTIONS.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="conv-q">Qualified event name</Label>
