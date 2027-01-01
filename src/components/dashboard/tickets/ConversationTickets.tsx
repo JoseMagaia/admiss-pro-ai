@@ -37,7 +37,15 @@ interface TicketRow {
   tags: string[] | null;
 }
 
-export function ConversationTickets({ phone, trigger }: { phone: string; trigger?: ReactNode }) {
+export function ConversationTickets({
+  phone, trigger, compact = false, triggerClassName,
+}: {
+  phone: string;
+  trigger?: ReactNode;
+  /** One button only: open tickets (assign, transfer, close) move inside the dialog. */
+  compact?: boolean;
+  triggerClassName?: string;
+}) {
   const qc = useQueryClient();
   const ticketsFn = useServerFn(listTickets);
   const queuesFn = useServerFn(listQueues);
@@ -120,12 +128,8 @@ export function ConversationTickets({ phone, trigger }: { phone: string; trigger
 
   const open_tickets = tickets.filter((t) => t.status !== "closed");
 
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="outline" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => setOpen(true)}>
-        {trigger ?? <><Plus className="h-3.5 w-3.5" /> New ticket</>}
-      </Button>
-
+  const ticketChips = (
+    <>
       {open_tickets.map((t) => (
         <div
           key={t.id}
@@ -179,12 +183,28 @@ export function ConversationTickets({ phone, trigger }: { phone: string; trigger
           </button>
         </div>
       ))}
+    </>
+  );
+
+  return (
+    <div className={compact ? "contents" : "mt-2 flex flex-wrap items-center gap-2"}>
+      <Button size="sm" variant="outline" className={cn("h-8 gap-1.5 px-2.5 text-xs", triggerClassName)} onClick={() => setOpen(true)}>
+        {trigger ?? <><Plus className="h-3.5 w-3.5" /> New ticket</>}
+        {compact && open_tickets.length > 0 && (
+          <span className="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold text-primary">{open_tickets.length}</span>
+        )}
+      </Button>
+
+      {!compact && ticketChips}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>New ticket for {phone}</DialogTitle>
+            <DialogTitle>{compact ? `Tickets for ${phone}` : `New ticket for ${phone}`}</DialogTitle>
           </DialogHeader>
+          {compact && open_tickets.length > 0 && (
+            <div className="flex max-h-40 flex-wrap items-center gap-2 overflow-y-auto border-b pb-3">{ticketChips}</div>
+          )}
           <div className="space-y-3">
             <Input placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
             <Textarea placeholder="Notes (optional)" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />

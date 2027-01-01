@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CalendarClock, ExternalLink, Inbox, MessageSquare, Phone, PhoneCall } from "lucide-react";
+import { ArrowUpDown, CalendarClock, ExternalLink, Inbox, MessageSquare, Phone, PhoneCall } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,7 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { usePersistentState } from "@/hooks/usePersistentState";
 import { bulkUpdateRecords, getToday } from "@/lib/space/workspace.functions";
-import { fieldDisplay } from "@/lib/space/config";
+import { fieldDisplay, TODAY_SORTS, type TodaySort } from "@/lib/space/config";
 import { pickLabel } from "@/lib/space/i18n";
 import { useDashboardNav } from "@/lib/dashboard-nav";
 import { useSpace } from "./SpaceProvider";
@@ -30,6 +30,7 @@ export function TodayTab() {
   const nav = useDashboardNav();
   const actions = useRecordActions();
   const [queue, setQueue] = usePersistentState<string | null>("today.queue", null);
+  const [sort, setSort] = usePersistentState<TodaySort>("today.sort", "recommended");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulk, setBulk] = useState<{ ownerId?: string | null; stage?: string } | null>(null);
@@ -37,12 +38,12 @@ export function TodayTab() {
   const fn = useServerFn(getToday);
   const bulkFn = useServerFn(bulkUpdateRecords);
   const { data, isLoading } = useQuery({
-    queryKey: ["today", cfg.spaceId, queue, page],
-    queryFn: () => fn({ data: { queue, page } }),
+    queryKey: ["today", cfg.spaceId, queue, page, sort],
+    queryFn: () => fn({ data: { queue, page, sort } }),
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  useEffect(() => { setPage(0); setSelected([]); }, [queue]);
+  useEffect(() => { setPage(0); setSelected([]); }, [queue, sort]);
 
   const bulkMut = useMutation({
     mutationFn: () => bulkFn({ data: { ids: selected, ...bulk } }),
@@ -83,6 +84,21 @@ export function TodayTab() {
             </span>
           </button>
         ))}
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0 truncate text-sm text-muted-foreground">
+          {total > 0 ? t("today.page", { from: page * size + 1, to: Math.min(total, (page + 1) * size), total }) : ""}
+        </span>
+        <Select value={sort} onValueChange={(v) => setSort(v as TodaySort)}>
+          <SelectTrigger className="h-9 w-[210px] shrink-0 gap-1.5 text-xs" aria-label={t("today.sort")}>
+            <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            {TODAY_SORTS.map((s) => <SelectItem key={s} value={s}>{t(`today.sort.${s}`)}</SelectItem>)}
+          </SelectContent>
+        </Select>
       </div>
 
       {sp.isManager && selected.length > 0 && (

@@ -33,7 +33,7 @@ export const getSpaceConfig = createServerFn({ method: "GET" }).handler(async ()
 /* ------------------------------ TODAY ------------------------------ */
 
 export const getToday = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ queue: z.string().max(60).nullable().optional(), page: z.number().int().min(0).max(10_000).default(0) }).parse(d ?? {}))
+  .inputValidator((d: unknown) => z.object({ queue: z.string().max(60).nullable().optional(), page: z.number().int().min(0).max(10_000).default(0), sort: z.enum(["recommended", "newest", "oldest", "name"]).default("recommended") }).parse(d ?? {}))
   .handler(async ({ data }) => {
     const empty = { queues: [] as { code: string; count: number; mapped: boolean }[], active: null as string | null, rows: [] as QueueRow[], total: 0, pageSize: 25 };
     const s = await session();
@@ -55,8 +55,8 @@ export const getToday = createServerFn({ method: "POST" })
     const active = defs.find((q) => q.code === data.queue) ?? defs.find((q) => (queues.find((x) => x.code === q.code)?.count ?? 0) > 0) ?? defs[0];
     if (!active) return empty;
     const res = active.kind === "records"
-      ? await W.listRecordQueue(s.db, active, s.cfg, now, data.page)
-      : await W.appointmentRows(s.db, active, s.cfg, now, data.page);
+      ? await W.listRecordQueue(s.db, active, s.cfg, now, data.page, data.sort)
+      : await W.appointmentRows(s.db, active, s.cfg, now, data.page, data.sort);
     return { queues, active: active.code, rows: res.rows, total: res.total, pageSize: W.PAGE_SIZE };
   });
 

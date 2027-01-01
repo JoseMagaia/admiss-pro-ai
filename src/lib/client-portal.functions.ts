@@ -38,6 +38,7 @@ export const getPortalContext = createServerFn({ method: "GET" }).handler(async 
       monthly_goal: session.me.monthlyGoal,
       dispute_window_days: session.me.disputeWindowDays,
       branding: toBranding(row.branding),
+      preview: session.me.preview,
       plan_flags: await loadPlanFlags(session.db),
     },
   };
@@ -246,6 +247,7 @@ export const markPortalAttendance = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await portalSession();
     if (!session) return { ok: false, error: "forbidden" };
+    if (session.me.preview) return { ok: false, error: "preview" };
     const { data: appt } = await session.db
       .from("appointments")
       .select("id")
@@ -276,6 +278,7 @@ export const disputePortalOutcome = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await portalSession();
     if (!session) return { ok: false, error: "forbidden" };
+    if (session.me.preview) return { ok: false, error: "preview" };
     const { toOutcomeView } = await import("@/lib/client-portal");
     const { data: row } = await session.db
       .from("client_outcomes")
@@ -306,6 +309,7 @@ export const markPortalOutcomePaid = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await portalSession();
     if (!session) return { ok: false, error: "forbidden" };
+    if (session.me.preview) return { ok: false, error: "preview" };
     const { data: row } = await session.db
       .from("client_outcomes")
       .select("id, status")

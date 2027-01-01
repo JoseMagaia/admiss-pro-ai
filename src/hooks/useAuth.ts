@@ -1,18 +1,20 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { getMyProfile, generateViewAsToken } from "@/lib/auth.functions";
+import { getMyProfile } from "@/lib/auth.functions";
 import type { AppRole } from "@/lib/roles";
+import { writeViewAs, type ViewAsRole } from "@/lib/view-as";
 
 export interface AuthProfile {
   authenticated: boolean;
+  /** The role the app is currently shown as. */
   role: AppRole | null;
   email: string | null;
   full_name: string | null;
   userId: string | null;
   permissions: string[];
-  /** When viewing as another role, the original role is stored here */
+  /** Set while a super admin previews another role: their own role. */
   originalRole?: AppRole | null;
-  /** The role currently being viewed as (if different from actual role) */
+  /** Set while a super admin previews another role: the previewed role. */
   viewAsRole?: AppRole | null;
 }
 
@@ -28,9 +30,10 @@ const EMPTY: AuthProfile = {
 };
 
 /**
- * Client-side auth state. Tracks the Supabase session and resolves the user's
- * role from the server (which validates the bearer token).
- * Super admins can temporarily view as another role via generateViewAsToken.
+ * Client-side auth state. Tracks the session and resolves the user's role from
+ * the server (which validates the bearer token). A super admin can preview the
+ * app as another role: they stay signed in as themselves and the server answers
+ * every call with that role's access until they exit.
  */
 export function useAuth() {
   const [loading, setLoading] = useState(true);
@@ -44,14 +47,7 @@ export function useAuth() {
       return;
     }
     try {
-      const p = (await getMyProfile()) as AuthProfile;
-      // Preserve viewAsRole if already set
-      const current = profile as AuthProfile;
-      if (current.viewAsRole) {
-        p.viewAsRole = current.viewAsRole;
-        p.originalRole = current.originalRole ?? current.role;
-      }
-      setProfile(p);
+      setProfile((await getMyProfile()) as AuthProfile);
     } catch {
       setProfile(EMPTY);
     }
@@ -73,39 +69,22 @@ export function useAuth() {
   }, [refresh]);
 
   const signOut = useCallback(async () => {
+    writeViewAs(null);
     await supabase.auth.signOut();
     setProfile(EMPTY);
   }, []);
 
-  /** Super admin only: switch to viewing as another role */
-  const viewAs = useCallback(async (targetRole: AppRole) => {
-    try {
-      const res = await generateViewAsToken({ data: { targetRole } });
-      if (!res.ok || !res.token) throw new Error(res.error ?? "Failed to generate token");
-      // Set the new token as the session
-      await supabase.auth.setSession({
-        access_token: res.token,
-        refresh_token: "", // short-lived token, no refresh
-      });
-      // Refresh profile to pick up new role
-      await refresh();
-      return { ok: true, error: null };
-    } catch (e) {
-      return { ok: false, error: (e as Error).message };
-    }
-  }, [refresh]);
+  /** Super admin only: show the app as another role. Reloads so every screen refetches with that role. */
+  const viewAs = useCallback((targetRole: ViewAsRole) => {
+    writeViewAs(targetRole);
+    window.location.assign(targetRole === "client" ? "/portal" : "/dashboard");
+  }, []);
 
-  /** Exit view-as mode and return to original role */
-  const exitViewAs = useCallback(async () => {
-    if (!profile.originalRole) return { ok: false, error: "Not in view-as mode" };
-    try {
-      // Refresh to get back the original session/role
-      await refresh();
-      return { ok: true, error: null };
-    } catch (e) {
-      return { ok: false, error: (e as Error).message };
-    }
-  }, [profile.originalRole, refresh]);
+  /** Leave the preview and return to the super admin's own view. */
+  const exitViewAs = useCallback(() => {
+    writeViewAs(null);
+    window.location.assign("/dashboard");
+  }, []);
 
   return { loading, profile, refresh, signOut, viewAs, exitViewAs };
 }

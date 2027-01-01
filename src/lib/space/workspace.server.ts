@@ -1,8 +1,8 @@
 // Server-only helpers for the Today queues, Record Workspace and funnel dashboard.
 // `db` is always the Space-scoped client, so every read and write is limited to the active Space.
 import {
-  CALL_EVENTS, dayBounds, hasOutcome, outcomesDue, queueStageKeys, SLA_RISK_RATIO, stageForKey,
-  type ApptLite, type OutcomeLite, type QueueDef, type SpaceConfig,
+  CALL_EVENTS, dayBounds, hasOutcome, outcomesDue, queueStageKeys, recordQueueOrder, SLA_RISK_RATIO, sortAppointmentQueue, stageForKey,
+  type ApptLite, type OutcomeLite, type QueueDef, type SpaceConfig, type TodaySort,
 } from "./config";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -117,12 +117,12 @@ export async function enrich(db: Db, leads: any[], cfg: SpaceConfig, now: Date):
   });
 }
 
-export async function listRecordQueue(db: Db, def: QueueDef, cfg: SpaceConfig, now: Date, page: number) {
+export async function listRecordQueue(db: Db, def: QueueDef, cfg: SpaceConfig, now: Date, page: number, sort: TodaySort = "recommended") {
   const base = applyQueueFilter(db.from("leads").select(LEAD_COLS, { count: "exact" }), def, cfg, now);
   if (!base) return { rows: [] as QueueRow[], total: 0 };
-  const sortCol = def.sort === "next_action" ? "next_action_at" : "stage_entered_at";
+  const order = recordQueueOrder(def, sort);
   const from = page * PAGE_SIZE;
-  const { data, count } = await base.order(sortCol, { ascending: true }).order("id", { ascending: true }).range(from, from + PAGE_SIZE - 1);
+  const { data, count } = await base.order(order.column, { ascending: order.ascending, nullsFirst: false }).order("id", { ascending: true }).range(from, from + PAGE_SIZE - 1);
   return { rows: await enrich(db, (data ?? []) as any[], cfg, now), total: count ?? 0 };
 }
 
@@ -154,8 +154,10 @@ export async function listAppointmentQueue(db: Db, def: QueueDef, cfg: SpaceConf
   return { appts, leads, outcomes };
 }
 
-export async function appointmentRows(db: Db, def: QueueDef, cfg: SpaceConfig, now: Date, page: number) {
-  const { appts, leads, outcomes } = await listAppointmentQueue(db, def, cfg, now);
+export async function appointmentRows(db: Db, def: QueueDef, cfg: SpaceConfig, now: Date, page: number, sort: TodaySort = "recommended") {
+  const loaded = await listAppointmentQueue(db, def, cfg, now);
+  const { leads, outcomes } = loaded;
+  const appts = sortAppointmentQueue(loaded.appts as any[], sort);
   const slice = appts.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const byId = new Map(leads.map((l) => [l.id, l]));
   const enriched = await enrich(db, slice.map((a) => byId.get(a.lead_id)).filter(Boolean), cfg, now);

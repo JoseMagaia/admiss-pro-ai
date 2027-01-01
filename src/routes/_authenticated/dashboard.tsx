@@ -45,6 +45,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { canAccessTab, canAccessAdvanced, ROLE_LABELS } from "@/lib/roles";
 import { DashboardNavProvider } from "@/lib/dashboard-nav";
 import { SpaceSwitcher } from "@/components/dashboard/SpaceSwitcher";
+import { ViewAsSwitcher } from "@/components/dashboard/ViewAsSwitcher";
 import { NotificationBell } from "@/components/dashboard/tickets/NotificationBell";
 import { useBranding } from "@/lib/useBranding";
 
@@ -139,6 +140,8 @@ function Dashboard() {
   }
 
   const role = profile.role;
+  // The switcher stays available while previewing, so the super admin can always get back.
+  const canViewAs = role === "super_admin" || profile.originalRole === "super_admin";
   // The client role never sees the internal workspace — it lives in the portal.
   if (role === "client") return <Navigate to="/portal" replace />;
   const flags = spaceCtx?.flags ?? {};
@@ -173,8 +176,9 @@ function Dashboard() {
     <WorkspaceHost recordId={search.record ?? null} onRecordChange={setRecord}>
     <div className="flex min-h-screen bg-background">
       {/* Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-sidebar px-4 py-6 text-sidebar-foreground lg:flex">
-        <Link to="/" className="mb-8 flex items-center gap-2 px-2">
+      {/* The whole sidebar scrolls, so the last item stays reachable on short screens. */}
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto overscroll-contain bg-sidebar px-4 py-6 text-sidebar-foreground lg:flex">
+        <Link to="/" className="mb-8 flex shrink-0 items-center gap-2 px-2">
           <img
             src={brand.logoDark}
             alt={`${brand.name} logo`}
@@ -185,13 +189,13 @@ function Dashboard() {
             }}
           />
         </Link>
-        <nav className="flex flex-1 flex-col gap-1">
+        <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
           {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => selectTab(t.id)}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                "flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                 activeTab === t.id
                   ? "bg-sidebar-accent text-sidebar-accent-foreground"
                   : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground",
@@ -203,7 +207,7 @@ function Dashboard() {
           ))}
         </nav>
 
-        <div className="mt-4 space-y-2 border-t border-sidebar-border/50 pt-4">
+        <div className="mt-4 shrink-0 space-y-2 border-t border-sidebar-border/50 pt-4">
           <SpaceSwitcher />
           <NotificationBell />
           <ThemeToggle variant="sidebar" />
@@ -211,45 +215,13 @@ function Dashboard() {
             <p className="truncate text-sm font-medium">{profile.full_name ?? profile.email}</p>
             <p className="text-xs text-sidebar-foreground/60">{role ? ROLE_LABELS[role] : "No role"}</p>
           </div>
-          {role === "super_admin" && (
-            <div className="relative">
-              <button
-                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
-              >
-                <UserCircle className="h-4 w-4" />
-                <span className="flex-1 truncate">View as...</span>
-                <ChevronDown className="h-4 w-4" />
-              </button>
-              <div className="absolute bottom-full left-0 right-0 mb-1 z-10">
-                <div className="rounded-lg border bg-popover p-1 shadow-lg">
-                  {(["admin", "agent", "client"] as const).map((r) => (
-                    <button
-                      key={r}
-                      onClick={() => viewAs(r)}
-                      className={cn(
-                        "flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm font-medium transition-colors",
-                        profile.viewAsRole === r
-                          ? "bg-primary text-primary-foreground"
-                          : "text-sidebar-foreground hover:bg-sidebar-accent/50",
-                      )}
-                    >
-                      {profile.viewAsRole === r && <span className="h-3 w-3 flex-shrink-0">✓</span>}
-                      <span>{ROLE_LABELS[r]}</span>
-                    </button>
-                  ))}
-                  {profile.viewAsRole && (
-                    <button
-                      onClick={exitViewAs}
-                      className={cn(
-                        "flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors",
-                      )}
-                    >
-                      <span>Exit view-as mode</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
+          {canViewAs && (
+            <ViewAsSwitcher
+              current={profile.viewAsRole}
+              onPick={viewAs}
+              onExit={exitViewAs}
+              className="text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+            />
           )}
           <button
             onClick={signOut}
@@ -268,6 +240,14 @@ function Dashboard() {
 
       {/* Main */}
       <main className="flex-1 overflow-x-hidden">
+        {profile.viewAsRole && (
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-500/15 px-4 py-2 text-center text-xs font-medium text-amber-900 dark:text-amber-200">
+            <span>{space.t("viewas.banner", { role: ROLE_LABELS[profile.viewAsRole] })}</span>
+            <button type="button" onClick={exitViewAs} className="rounded-md border border-current px-2 py-0.5 hover:bg-amber-500/20">
+              {space.t("viewas.exit")}
+            </button>
+          </div>
+        )}
         {/* Mobile top bar: brand + theme + sign out. Tab navigation lives in the bottom bar. */}
         <div className="flex items-center justify-between border-b bg-card px-4 py-2.5 lg:hidden">
           <span className="flex items-center gap-2 font-display font-semibold">
@@ -409,6 +389,9 @@ function Dashboard() {
               </button>
             ))}
           </div>
+          {canViewAs && (
+            <ViewAsSwitcher current={profile.viewAsRole} onPick={viewAs} onExit={exitViewAs} className="border hover:bg-muted/50" />
+          )}
         </DialogContent>
       </Dialog>
 

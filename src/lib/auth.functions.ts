@@ -12,20 +12,24 @@ export const getMyProfile = createServerFn({ method: "GET" }).handler(async () =
   const { getRequestUser } = await import("@/integrations/supabase/role-guard.server");
   const user = await getRequestUser();
   if (!user)
-    return { authenticated: false, role: null, email: null, full_name: null, userId: null, permissions: [] as string[] };
+    return { authenticated: false, role: null, email: null, full_name: null, userId: null, permissions: [] as string[], originalRole: null, viewAsRole: null };
 
   const db = await admin();
   const [{ data: profile }, { data: perms }] = await Promise.all([
     db.from("profiles").select("full_name").eq("user_id", user.userId).maybeSingle(),
     db.from("user_permissions").select("permission").eq("user_id", user.userId),
   ]);
+  const previewing = user.realRole === "super_admin" && user.role !== user.realRole;
   return {
     authenticated: true,
     role: user.role,
     email: user.email,
     full_name: profile?.full_name ?? null,
     userId: user.userId,
-    permissions: ((perms ?? []) as { permission: string }[]).map((p) => p.permission),
+    // A previewed role starts from that role's base access, without the super admin's own grants.
+    permissions: previewing ? [] : ((perms ?? []) as { permission: string }[]).map((p) => p.permission),
+    originalRole: previewing ? user.realRole : null,
+    viewAsRole: previewing ? user.role : null,
   };
 });
 
@@ -209,49 +213,4 @@ export const setUserPermission = createServerFn({ method: "POST" })
       .eq("user_id", data.user_id)
       .eq("permission", data.permission);
     return { ok: !error, error: error?.message ?? null };
-  });
-
-/**
- * Super admin only: generate a short-lived access token for viewing the app
- * as another role (admin, agent, or client). The token is minted via the
- * Supabase admin API and expires in 1 hour.
- */
-export const generateViewAsToken = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) =>
-    z.object({ targetRole: z.enum(["admin", "agent", "client"]) }).parse(d),
-  )
-  .handler(async ({ data }) => {
-    const { assertRole } = await import("@/integrations/supabase/role-guard.server");
-    try {
-      const allowedRoles: AppRole[] = ["super_admin"];
-      await assertRole(allowedRoles);
-    } catch (e) {
-      return { ok: false, error: (e as Error).message, token: null, expiresAt: null };
-    }
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: userData } = await supabaseAdmin.auth.admin.listUsers();
-    // Find any user with the target role to impersonate
-    const { data: roleUser } = await supabaseAdmin
-      .from("user_roles")
-      .select("user_id")
-      .filter("role", "eq", data.targetRole)
-      .limit(1)
-      .maybeSingle();
-    const targetUserId = roleUser?.user_id ?? userData.users[0]?.id;
-    if (!targetUserId) return { ok: false, error: "No user found with target role", token: null, expiresAt: null };
-    // Generate a session for the target user using admin API
-    const { data: sessionData, error } = await supabaseAdmin.auth.admin.generateLink({
-      type: "recovery",
-      email: userData.users.find((u) => u.id === targetUserId)?.email ?? "",
-    });
-    if (error || !sessionData) {
-      return { ok: false, error: "Failed to generate token", token: null, expiresAt: null };
-    }
-    // The access_token is in the generated link URL
-    const linkProps = sessionData.properties as any;
-    const accessToken = linkProps?.access_token ?? linkProps?.token ?? linkProps?.url?.split("access_token=")[1]?.split("&")[0];
-    if (!accessToken) {
-      return { ok: false, error: "Failed to generate token", token: null, expiresAt: null };
-    }
-    return { ok: true, error: null, token: accessToken, expiresAt: new Date(Date.now() + 3600_000).toISOString() };
   });

@@ -1,11 +1,15 @@
 // Server-only helper to validate the requesting user's role from the bearer token.
 import { getRequest } from "@tanstack/react-start/server";
 import type { AppRole } from "@/lib/roles";
+import { VIEW_AS_HEADER, effectiveRole } from "@/lib/view-as";
 
 export interface RequestUser {
   userId: string;
   email: string | null;
+  /** The role this request runs as. Equals realRole unless a super admin is previewing a lower role. */
   role: AppRole | null;
+  /** The role stored for the account. */
+  realRole: AppRole | null;
 }
 
 export async function getRequestUser(): Promise<RequestUser | null> {
@@ -27,10 +31,12 @@ export async function getRequestUser(): Promise<RequestUser | null> {
     .limit(1)
     .maybeSingle();
 
+  const realRole = (roleRow?.role as AppRole) ?? null;
   return {
     userId: data.user.id,
     email: data.user.email ?? null,
-    role: (roleRow?.role as AppRole) ?? null,
+    role: effectiveRole(realRole, request?.headers?.get(VIEW_AS_HEADER)),
+    realRole,
   };
 }
 

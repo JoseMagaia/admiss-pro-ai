@@ -16,11 +16,14 @@ export interface ClientPortalSession {
   monthlyGoal: number;
   disputeWindowDays: number;
   role: AppRole;
+  /** True when a super admin is previewing the portal: everything is read-only. */
+  preview: boolean;
 }
 
 /**
  * Resolve and validate the caller as a client of exactly their Space.
- * Everything else is denied — including team members (they use the internal
+ * A super admin previewing the client role is let in read-only. Everything
+ * else is denied — including team members (they use the internal
  * workspace, not the portal) and clients without a Space membership.
  */
 export async function assertClientPortal(): Promise<{ me: ClientPortalSession; db: Db } | null> {
@@ -35,7 +38,13 @@ export async function assertClientPortal(): Promise<{ me: ClientPortalSession; d
     .select("space_id")
     .eq("user_id", me.userId)
     .limit(1);
-  const spaceId = (memberships as Array<{ space_id: string }> | null)?.[0]?.space_id ?? null;
+  const preview = me.realRole === "super_admin";
+  let spaceId = (memberships as Array<{ space_id: string }> | null)?.[0]?.space_id ?? null;
+  if (preview) {
+    // A super admin previewing the client view sees the Space they currently have open.
+    const { resolveSpaceContext } = await import("@/lib/space-context.server");
+    spaceId = (await resolveSpaceContext())?.spaceId ?? spaceId;
+  }
   if (!spaceId) return null;
 
   const db = makeScopedClient(supabaseAdmin, spaceId);
@@ -56,6 +65,7 @@ export async function assertClientPortal(): Promise<{ me: ClientPortalSession; d
       monthlyGoal: Number(p.monthly_goal ?? 0),
       disputeWindowDays: Number(p.dispute_window_days ?? 7),
       role: me.role,
+      preview,
     },
     db,
   };

@@ -78,3 +78,10 @@ Hierarchy: Platform -> Space (tenant) -> Channel/Inbox (`chatwoot_workspaces`, s
 8. Settings -> Space setup: change language/terminology/SLA and save; Today reflects it.
 9. Bookings: List, Day, Week, Month; source filter; cancel a Cal.com booking and confirm it is cancelled on Cal.com.
 - [x] Live Cal.com test: one real booking created, read back and cancelled on the real account (passed); reusable "Run test booking" button in Settings -> Cal.com
+
+## Current request — Navigation, Today sorting, role preview, Inbox actions
+- [x] Sidebar scrolls to its last item on short screens.
+- [x] Today view can be sorted (most urgent, newest, oldest, name).
+- [x] Client portal refreshes itself every 10 seconds and on return to the tab.
+- [x] Super admin "View as" previews Admin, Agent and Client without signing in as anyone else.
+- [x] Inbox actions: Call, Workflows, Ticket (assign/transfer), AI on/off; Book and Record outcome live in the "…" menu only.

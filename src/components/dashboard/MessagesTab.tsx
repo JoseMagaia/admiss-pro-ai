@@ -31,10 +31,10 @@ import {
   MoreHorizontal,
   Filter,
   PhoneCall,
-  MessageCircle,
   CalendarPlus,
   ClipboardCheck,
   Workflow as WorkflowIcon,
+  Ticket as TicketIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { resolveAudioFormat } from "@/lib/audio/formats";
@@ -889,10 +889,16 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="max-h-[80vh] w-64 overflow-y-auto">
-                    <DropdownMenuItem disabled={toggleTakeover.isPending} onSelect={() => toggleTakeover.mutate(!takeover)}>
-                      {takeover ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-                      {takeover ? space.t("inbox.resume_ai") : space.t("inbox.pause_ai")}
+                    <DropdownMenuItem onSelect={openBookings}>
+                      <CalendarPlus className="h-4 w-4" /> {space.t("a.book")}
                     </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={!activeThread?.lead_id}
+                      onSelect={() => activeThread?.lead_id && recordActions.recordOutcome({ leadId: activeThread.lead_id, name: activeName })}
+                    >
+                      <ClipboardCheck className="h-4 w-4" /> {space.t("a.record_outcome")}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={() => activePhone && recordActions.openRecordByPhone(activePhone)}>
                       <ClipboardList className="h-4 w-4" /> {space.t("a.open_record", { record: String(space.cfg.terminology.record ?? "record") })}
                     </DropdownMenuItem>
@@ -906,47 +912,43 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                         {workflowState === "paused" ? space.t("inbox.resume_workflow") : space.t("inbox.pause_workflow")}
                       </DropdownMenuItem>
                     )}
-                    <DropdownMenuSeparator />
-                    {activePhone && canPause && (
-                      <div className="space-y-2 px-1 py-1">
-                        <LeadWorkflowManager
-                          phone={activePhone}
-                          trigger={<Button size="sm" variant="outline" className="h-8 w-full justify-start gap-2 px-2 text-xs"><WorkflowIcon className="h-3.5 w-3.5" /> {space.t("inbox.workflows")}</Button>}
-                        />
-                      </div>
-                    )}
-                    {activePhone && (
-                      <div className="space-y-2 px-1 py-1">
-                        <ConversationTickets
-                          phone={activePhone}
-                          trigger={<span className="flex items-center gap-2"><MessageSquare className="h-3.5 w-3.5" /> {space.t("inbox.tickets")}</span>}
-                        />
-                      </div>
-                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
               <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
                 {activePhone && (
-                  <>
-                    <Button asChild size="sm" variant="outline" className="h-8 min-w-0 gap-1 px-2 text-xs">
-                      <a href={`tel:${activePhone}`}><PhoneCall className="h-3.5 w-3.5 shrink-0" />{space.t("a.call")}</a>
-                    </Button>
-                    <Button asChild size="sm" variant="outline" className="h-8 min-w-0 gap-1 px-2 text-xs">
-                      <a href={`https://wa.me/${digitsOnly(activePhone)}`} target="_blank" rel="noreferrer"><MessageCircle className="h-3.5 w-3.5 shrink-0" />{space.t("a.whatsapp")}</a>
-                    </Button>
-                  </>
+                  <Button asChild size="sm" variant="outline" className="h-8 min-w-0 gap-1 px-2 text-xs">
+                    <a href={`tel:${activePhone}`}><PhoneCall className="h-3.5 w-3.5 shrink-0" />{space.t("a.call")}</a>
+                  </Button>
                 )}
-                <Button size="sm" variant="outline" className="h-8 min-w-0 gap-1 px-2 text-xs" onClick={openBookings}>
-                  <CalendarPlus className="h-3.5 w-3.5 shrink-0" />{space.t("a.book")}
-                </Button>
+                {activePhone && canPause && (
+                  <LeadWorkflowManager
+                    phone={activePhone}
+                    trigger={
+                      <Button size="sm" variant="outline" className="h-8 min-w-0 gap-1 px-2 text-xs" title={space.t("inbox.workflow_hint")}>
+                        <WorkflowIcon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{space.t("inbox.workflows")}</span>
+                      </Button>
+                    }
+                  />
+                )}
+                {activePhone && (
+                  <ConversationTickets
+                    compact
+                    phone={activePhone}
+                    triggerClassName="min-w-0 gap-1 px-2"
+                    trigger={<span className="flex min-w-0 items-center gap-1" title={space.t("inbox.ticket_hint")}><TicketIcon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{space.t("inbox.ticket")}</span></span>}
+                  />
+                )}
                 <Button
                   size="sm"
+                  variant={takeover ? "outline" : "default"}
                   className="h-8 min-w-0 gap-1 px-2 text-xs"
-                  disabled={!activeThread?.lead_id}
-                  onClick={() => activeThread?.lead_id && recordActions.recordOutcome({ leadId: activeThread.lead_id, name: activeName })}
+                  aria-pressed={!takeover}
+                  title={takeover ? space.t("inbox.resume_ai") : space.t("inbox.pause_ai")}
+                  disabled={!activePhone || toggleTakeover.isPending}
+                  onClick={() => toggleTakeover.mutate(!takeover)}
                 >
-                  <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />{space.t("a.record_outcome")}
+                  <Bot className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{space.t(takeover ? "inbox.ai_off" : "inbox.ai_on")}</span>
                 </Button>
               </div>
             </div>

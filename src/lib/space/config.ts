@@ -283,6 +283,28 @@ export const DEFAULT_QUEUES: QueueDef[] = [
   { code: "stale_late", kind: "records", audience: MANAGERS, minStep: "appointment_scheduled", stale: true, sort: "stage_age" },
 ];
 
+/** How a Today queue can be ordered. "recommended" keeps each queue's own urgency order. */
+export const TODAY_SORTS = ["recommended", "newest", "oldest", "name"] as const;
+export type TodaySort = (typeof TODAY_SORTS)[number];
+
+/** Column and direction for a record queue under the chosen sort. */
+export function recordQueueOrder(def: Pick<QueueDef, "sort">, sort: TodaySort): { column: string; ascending: boolean } {
+  if (sort === "newest") return { column: "created_at", ascending: false };
+  if (sort === "oldest") return { column: "created_at", ascending: true };
+  if (sort === "name") return { column: "lead_name", ascending: true };
+  return { column: def.sort === "next_action" ? "next_action_at" : "stage_entered_at", ascending: true };
+}
+
+/** Orders an appointment queue: by appointment time for newest/oldest, by name, or as loaded. */
+export function sortAppointmentQueue<T extends { appointment_date?: string | null; lead_name?: string | null }>(rows: T[], sort: TodaySort): T[] {
+  if (sort === "recommended") return rows;
+  const time = (r: T) => (r.appointment_date ? new Date(r.appointment_date).getTime() : 0);
+  const out = [...rows];
+  if (sort === "name") out.sort((a, b) => (a.lead_name ?? "\uffff").localeCompare(b.lead_name ?? "\uffff"));
+  else out.sort((a, b) => (sort === "newest" ? time(b) - time(a) : time(a) - time(b)));
+  return out;
+}
+
 export function queuesForRole(role: string | null | undefined, rules: SpaceRules): QueueDef[] {
   const hidden = new Set(rules.hiddenQueues ?? []);
   return DEFAULT_QUEUES.filter((q) => !!role && q.audience.includes(role) && !hidden.has(q.code));

@@ -161,6 +161,9 @@ export async function resolveSpaceContext(): Promise<SpaceContext | null> {
 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const isSuper = u.role === "super_admin";
+  // A super admin previewing another role keeps their reach across Spaces but acts with the previewed role.
+  const reachesAllSpaces = u.realRole === "super_admin";
+  const previewing = reachesAllSpaces && !isSuper;
 
   let headerSpace: string | null = null;
   try {
@@ -179,15 +182,15 @@ export async function resolveSpaceContext(): Promise<SpaceContext | null> {
   let spaceId: string | null = null;
   let roleInSpace: AppRole | null = u.role;
 
-  if (headerSpace && (isSuper || memberMap.has(headerSpace))) {
+  if (headerSpace && (reachesAllSpaces || memberMap.has(headerSpace))) {
     spaceId = headerSpace;
-    roleInSpace = memberMap.get(headerSpace) ?? u.role;
+    roleInSpace = previewing ? u.role : memberMap.get(headerSpace) ?? u.role;
   }
   if (!spaceId) {
     if (memberRows.length > 0) {
       spaceId = memberRows[0].space_id;
-      roleInSpace = memberRows[0].role;
-    } else if (isSuper) {
+      roleInSpace = previewing ? u.role : memberRows[0].role;
+    } else if (reachesAllSpaces) {
       spaceId = await getDefaultSpaceId();
     }
   }

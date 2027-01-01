@@ -2,6 +2,7 @@ import { useCallback, useState, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
+import { writeViewAs } from "@/lib/view-as";
 import {
   CalendarClock,
   Check,
@@ -67,6 +68,10 @@ const STATUS_STYLES: Record<string, string> = {
   no_show: "bg-muted text-muted-foreground",
 };
 
+// The portal stays current on its own: new bookings, outcomes and balances appear
+// within seconds, and immediately when the client returns to the tab or reconnects.
+const LIVE = { refetchInterval: 10_000, refetchOnWindowFocus: "always", refetchOnReconnect: "always", staleTime: 0 } as const;
+
 /**
  * The client's results area. Shows only delivered outcomes, upcoming
  * commitments, the client's own actions and money state — never process, AI or
@@ -84,13 +89,13 @@ export function PortalApp() {
   const convHistoryFn = useServerFn(getPortalConversationHistory);
   const leadHistoryFn = useServerFn(getPortalLeadHistory);
 
-  const { data: ctxData } = useQuery({ queryKey: ["portal-context"], queryFn: () => ctxFn() });
-  const { data: homeData } = useQuery({ queryKey: ["portal-home"], queryFn: () => homeFn(), refetchInterval: 30000 });
-  const { data: apptsData } = useQuery({ queryKey: ["portal-appointments"], queryFn: () => apptsFn(), refetchInterval: 30000 });
-  const { data: outcomesData } = useQuery({ queryKey: ["portal-outcomes"], queryFn: () => outcomesFn(), refetchInterval: 30000 });
-  const { data: actionsData } = useQuery({ queryKey: ["portal-actions"], queryFn: () => actionsFn(), refetchInterval: 30000 });
-  const { data: funnelData } = useQuery({ queryKey: ["portal-funnel"], queryFn: () => funnelFn(), refetchInterval: 60000 });
-  const { data: convHistoryData } = useQuery({ queryKey: ["portal-conv-history"], queryFn: () => convHistoryFn({ data: { limit: 100 } }), refetchInterval: 60000 });
+  const { data: ctxData } = useQuery({ queryKey: ["portal-context"], queryFn: () => ctxFn(), ...LIVE, refetchInterval: 60000 });
+  const { data: homeData } = useQuery({ queryKey: ["portal-home"], queryFn: () => homeFn(), ...LIVE });
+  const { data: apptsData } = useQuery({ queryKey: ["portal-appointments"], queryFn: () => apptsFn(), ...LIVE });
+  const { data: outcomesData } = useQuery({ queryKey: ["portal-outcomes"], queryFn: () => outcomesFn(), ...LIVE });
+  const { data: actionsData } = useQuery({ queryKey: ["portal-actions"], queryFn: () => actionsFn(), ...LIVE });
+  const { data: funnelData } = useQuery({ queryKey: ["portal-funnel"], queryFn: () => funnelFn(), ...LIVE, refetchInterval: 30_000 });
+  const { data: convHistoryData } = useQuery({ queryKey: ["portal-conv-history"], queryFn: () => convHistoryFn({ data: { limit: 100 } }), ...LIVE, refetchInterval: 30_000 });
 
   const ctx = ctxData?.context ?? null;
   const locale = (ctx?.locale ?? "en") as "en" | "pt" | "es";
@@ -132,7 +137,7 @@ export function PortalApp() {
       if (r.ok) {
         toast.success(t("portal.attended"));
         invalidate();
-      } else toast.error(t("err.generic"));
+      } else toast.error(t(r.error === "preview" ? "viewas.read_only" : "err.generic"));
     },
   });
 
@@ -152,6 +157,18 @@ export function PortalApp() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background to-muted/30 pb-20 md:pb-6">
+      {ctx?.preview && (
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-500/15 px-4 py-2 text-center text-xs font-medium text-amber-900 dark:text-amber-200">
+          <span>{t("viewas.banner", { role: "Client" })} · {t("viewas.read_only")}</span>
+          <button
+            type="button"
+            className="rounded-md border border-current px-2 py-0.5 hover:bg-amber-500/20"
+            onClick={() => { writeViewAs(null); window.location.assign("/dashboard"); }}
+          >
+            {t("viewas.exit")}
+          </button>
+        </div>
+      )}
       {/* Client-facing header: the client's own brand first, FLIQ as the operator. */}
       <header className="border-b bg-card/80 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
@@ -176,6 +193,7 @@ export function PortalApp() {
             size="sm"
             className="text-muted-foreground"
             onClick={async () => {
+              writeViewAs(null);
               await supabase.auth.signOut();
               window.location.href = "/auth";
             }}
@@ -346,14 +364,14 @@ export function PortalApp() {
             onDispute={(id, reason) =>
               disputeFn({ data: { outcomeId: id, reason } }).then((r) => {
                 if (r.ok) toast.success(t("portal.dispute_sent"));
-                else toast.error(t("err.generic"));
+                else toast.error(t(r.error === "preview" ? "viewas.read_only" : "err.generic"));
                 invalidate();
               })
             }
             onPaid={(id) =>
               paidFn({ data: { outcomeId: id } }).then((r) => {
                 if (r.ok) toast.success(t("portal.status.paid"));
-                else toast.error(t("err.generic"));
+                else toast.error(t(r.error === "preview" ? "viewas.read_only" : "err.generic"));
                 invalidate();
               })
             }
