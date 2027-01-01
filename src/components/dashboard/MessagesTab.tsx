@@ -712,7 +712,7 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
           </div>
           <Popover>
             <PopoverTrigger asChild>
-              <Button size="sm" variant={responderFilter === "all" ? "outline" : "secondary"} className="h-9 shrink-0 gap-1.5 px-2.5">
+              <Button size="sm" variant={responderFilter === "all" ? "outline" : "secondary"} className="h-9 shrink-0 gap-1.5 px-2.5" aria-label={space.t("inbox.filters")}>
                 <Filter className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{space.t("inbox.filters")}</span>
               </Button>
@@ -789,7 +789,7 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                 <span className="flex min-h-0 min-w-0 flex-col justify-center gap-1">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={name}>{name}</span>
-                    {c.human_takeover && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title="Human takeover" />}
+                    {c.human_takeover && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title={space.t("inbox.human_takeover")} />}
                   </span>
                   <span className="line-clamp-2 min-w-0 break-words text-xs leading-4 text-muted-foreground" title={preview}>
                     {c.match_message_content ? (
@@ -891,19 +891,19 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                   <DropdownMenuContent align="end" className="max-h-[80vh] w-64 overflow-y-auto">
                     <DropdownMenuItem disabled={toggleTakeover.isPending} onSelect={() => toggleTakeover.mutate(!takeover)}>
                       {takeover ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-                      {takeover ? "Resume AI" : "Pause AI"}
+                      {takeover ? space.t("inbox.resume_ai") : space.t("inbox.pause_ai")}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => activePhone && recordActions.openRecordByPhone(activePhone)}>
                       <ClipboardList className="h-4 w-4" /> {space.t("a.open_record", { record: String(space.cfg.terminology.record ?? "record") })}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setPanelOpen((v) => !v)}>
                       {panelOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
-                      {panelOpen ? "Hide lead details" : "Show lead details"}
+                      {panelOpen ? space.t("inbox.hide_details") : space.t("inbox.show_details")}
                     </DropdownMenuItem>
                     {canPause && activePhone && workflowState && (
                       <DropdownMenuItem disabled={pauseWorkflow.isPending} onSelect={() => pauseWorkflow.mutate(workflowState !== "paused")}>
                         {workflowState === "paused" ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-                        {workflowState === "paused" ? "Resume workflow" : "Pause workflow"}
+                        {workflowState === "paused" ? space.t("inbox.resume_workflow") : space.t("inbox.pause_workflow")}
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuSeparator />
@@ -911,7 +911,7 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                       <div className="space-y-2 px-1 py-1">
                         <LeadWorkflowManager
                           phone={activePhone}
-                          trigger={<Button size="sm" variant="outline" className="h-8 w-full justify-start gap-2 px-2 text-xs"><WorkflowIcon className="h-3.5 w-3.5" /> Workflows</Button>}
+                          trigger={<Button size="sm" variant="outline" className="h-8 w-full justify-start gap-2 px-2 text-xs"><WorkflowIcon className="h-3.5 w-3.5" /> {space.t("inbox.workflows")}</Button>}
                         />
                       </div>
                     )}
@@ -919,7 +919,7 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
                       <div className="space-y-2 px-1 py-1">
                         <ConversationTickets
                           phone={activePhone}
-                          trigger={<span className="flex items-center gap-2"><MessageSquare className="h-3.5 w-3.5" /> Tickets</span>}
+                          trigger={<span className="flex items-center gap-2"><MessageSquare className="h-3.5 w-3.5" /> {space.t("inbox.tickets")}</span>}
                         />
                       </div>
                     )}
