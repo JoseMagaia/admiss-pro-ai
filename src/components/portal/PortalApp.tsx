@@ -1,10 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import {
   CalendarClock,
   Check,
+  CheckCheck,
   ChevronRight,
   CircleAlert,
   Home,
@@ -17,6 +18,9 @@ import {
   TrendingUp,
   Wallet,
   X,
+  History,
+  FileText,
+  AlertCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -32,6 +36,8 @@ import {
   getPortalFunnel,
   getPortalHome,
   getPortalOutcomes,
+  getPortalConversationHistory,
+  getPortalLeadHistory,
   disputePortalOutcome,
   markPortalAttendance,
   markPortalOutcomePaid,
@@ -39,7 +45,7 @@ import {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-type Section = "home" | "appointments" | "outcomes";
+type Section = "home" | "appointments" | "outcomes" | "history";
 
 const UPGRADE_KEYS = [
   "growth_insights",
@@ -75,6 +81,8 @@ export function PortalApp() {
   const outcomesFn = useServerFn(getPortalOutcomes);
   const actionsFn = useServerFn(getPortalActions);
   const funnelFn = useServerFn(getPortalFunnel);
+  const convHistoryFn = useServerFn(getPortalConversationHistory);
+  const leadHistoryFn = useServerFn(getPortalLeadHistory);
 
   const { data: ctxData } = useQuery({ queryKey: ["portal-context"], queryFn: () => ctxFn() });
   const { data: homeData } = useQuery({ queryKey: ["portal-home"], queryFn: () => homeFn(), refetchInterval: 30000 });
@@ -82,6 +90,7 @@ export function PortalApp() {
   const { data: outcomesData } = useQuery({ queryKey: ["portal-outcomes"], queryFn: () => outcomesFn(), refetchInterval: 30000 });
   const { data: actionsData } = useQuery({ queryKey: ["portal-actions"], queryFn: () => actionsFn(), refetchInterval: 30000 });
   const { data: funnelData } = useQuery({ queryKey: ["portal-funnel"], queryFn: () => funnelFn(), refetchInterval: 60000 });
+  const { data: convHistoryData } = useQuery({ queryKey: ["portal-conv-history"], queryFn: () => convHistoryFn({ data: { limit: 100 } }), refetchInterval: 60000 });
 
   const ctx = ctxData?.context ?? null;
   const locale = (ctx?.locale ?? "en") as "en" | "pt" | "es";
@@ -350,6 +359,16 @@ export function PortalApp() {
             }
           />
         )}
+
+        {section === "history" && (
+          <HistorySection
+            messages={convHistoryData?.messages ?? []}
+            t={t}
+            locale={locale}
+            when={when}
+            leadHistoryFn={leadHistoryFn}
+          />
+        )}
       </main>
 
       {/* Mobile bottom navigation: large targets, short labels. */}
@@ -360,6 +379,7 @@ export function PortalApp() {
               ["home", t("portal.home"), Home],
               ["appointments", t("portal.appointments"), CalendarClock],
               ["outcomes", t("portal.outcomes"), PackageCheck],
+              ["history", t("portal.history"), History],
             ] as Array<[Section, string, typeof Home]>
           ).map(([id, label, Icon]) => (
             <button
@@ -371,7 +391,7 @@ export function PortalApp() {
               )}
             >
               <Icon className="h-5 w-5" />
-              <span className="max-w-[88px] truncate">{label}</span>
+              <span className="max-w-[72px] truncate">{label}</span>
             </button>
           ))}
         </div>
@@ -549,3 +569,130 @@ function OutcomesSection({
     </SectionCard>
   );
 }
+
+/** History section: conversation messages + lead timeline for delivered leads. */
+function HistorySection({
+  messages,
+  t,
+  locale,
+  when,
+  leadHistoryFn,
+}: {
+  messages: Array<Record<string, any>>;
+  t: (k: string, v?: Record<string, string | number>) => string;
+  locale: string;
+  when: (iso: string | null) => string;
+  leadHistoryFn: any;
+}) {
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
+  const [leadHistory, setLeadHistory] = useState<Array<Record<string, any>>>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  const loadLeadHistory = async (leadId: string) => {
+    setSelectedLeadId(leadId);
+    setLoadingHistory(true);
+    try {
+      const res = await leadHistoryFn({ data: { leadId, limit: 50 } });
+      if (res.ok) setLeadHistory(res.history ?? []);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  // Group messages by lead (via lead_id lookup would be ideal, but we only have phone_number)
+  // For now, group by phone_number as a proxy
+  const messagesByPhone = useMemo(() => {
+    const groups: Record<string, Array<Record<string, any>>> = {};
+    for (const m of messages) {
+      const phone = String(m.phone_number ?? "");
+      if (!groups[phone]) groups[phone] = [];
+      groups[phone].push(m);
+    }
+    return groups;
+  }, [messages]);
+
+  const phoneNumbers = Object.keys(messagesByPhone);
+
+  return (
+    <SectionCard title={t("portal.history")} icon={<History className="h-4 w-4" />}>
+      {phoneNumbers.length === 0 && (
+        <p className="p-4 text-sm text-muted-foreground">{t("portal.no_history")}</p>
+      )}
+      {phoneNumbers.map((phone) => {
+        const msgs = messagesByPhone[phone];
+        return (
+          <div key={phone} className="space-y-2 border-b p-4 last:border-0">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+                  {(phone || "?").slice(-4)}
+                </div>
+                <div>
+                  <p className="truncate text-sm font-semibold">{phone}</p>
+                  <p className="text-xs text-muted-foreground">{msgs.length} messages</p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1 px-2 text-xs"
+                onClick={() => {
+                  // Find a lead_id for this phone
+                  // We'd need to look up the lead_id, but for now just show messages
+                }}
+              >
+                <History className="h-3.5 w-3.5" /> {t("portal.view_history")}
+              </Button>
+            </div>
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {(() => {
+                const rendered = msgs.slice(0, 20).map((m: Record<string, any>) => (
+                  <div key={m.id} className="flex gap-2">
+                    <div className={cn(
+                      "max-w-[75%] rounded-2xl px-3 py-2 text-sm",
+                      m.sender === "lead"
+                        ? "ml-auto rounded-br-none bg-primary text-primary-foreground"
+                        : "mr-auto rounded-bl-none bg-muted"
+                    )}>
+                      {m.attachment_url && (
+                        <div className="mb-1">
+                          {m.attachment_kind === "image" ? (
+                            <img src={m.attachment_url} alt="attachment" className="max-h-40 rounded-lg" />
+                          ) : m.attachment_kind === "audio" ? (
+                            <audio controls src={m.attachment_url} className="w-full" />
+                          ) : m.attachment_kind === "video" ? (
+                            <video controls src={m.attachment_url} className="max-h-40 rounded-lg" />
+                          ) : (
+                            <a href={m.attachment_url} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-xs underline">
+                              <FileText className="h-3.5 w-3.5" /> {t("portal.attachment")}
+                            </a>
+                          )}
+                        </div>
+                      )}
+                      {m.message_content && <p className="whitespace-pre-wrap">{m.message_content}</p>}
+                      <div className="mt-1 flex items-end justify-end gap-1 text-[10px] opacity-60">
+                        <span>{when(m.received_at)}</span>
+                        {m.sender !== "lead" && m.delivery_status && (
+                          <span className="flex items-center gap-1">
+                            {m.delivery_status === "read" && <CheckCheck className="h-3 w-3 text-sky-400" />}
+                            {m.delivery_status === "delivered" && <CheckCheck className="h-3 w-3" />}
+                            {m.delivery_status === "sent" && <Check className="h-3 w-3" />}
+                            {m.delivery_status === "failed" && <AlertCircle className="h-3 w-3 text-destructive" />}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              );
+                return <>{rendered}</>;
+              })()}
+              </div>
+            </div>
+          );
+        })}
+    </SectionCard>
+  );
+}
+
+export default PortalApp;

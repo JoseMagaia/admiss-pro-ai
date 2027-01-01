@@ -120,6 +120,59 @@ export const getPortalOutcomes = createServerFn({ method: "GET" }).handler(async
   return { ok: true, error: null, outcomes };
 });
 
+/** Client conversation history: inbound/outbound WhatsApp messages for delivered leads. */
+export const getPortalConversationHistory = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) =>
+    z.object({ limit: z.number().int().min(1).max(200).optional() }).parse(d ?? {}),
+  )
+  .handler(async ({ data }) => {
+    const session = await portalSession();
+    if (!session) return { ok: false, error: "forbidden", messages: [] };
+    const limit = data?.limit ?? 200;
+    const { data: outcomes } = await session.db
+      .from("client_outcomes")
+      .select("lead_id, client_name")
+      .in("status", ["delivered", "confirmed", "invoiced", "paid"])
+      .limit(100);
+    const leadIds = ((outcomes ?? []) as Array<Record<string, any>>).map((o) => o.lead_id).filter(Boolean);
+    if (leadIds.length === 0) return { ok: true, error: null, messages: [] };
+
+    const { data: messages } = await session.db
+      .from("whatsapp_messages")
+      .select("id, phone_number, message_content, sender, received_at, attachment_url, attachment_kind, attachment_mime, delivery_status, wamid")
+      .in("lead_id", leadIds)
+      .order("received_at", { ascending: false })
+      .limit(limit);
+
+    return { ok: true, error: null, messages: (messages ?? []) as Array<Record<string, any>> };
+  });
+
+/** Lead history: timeline of stage changes, notes, outcomes for delivered leads. */
+export const getPortalLeadHistory = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) =>
+    z.object({ leadId: z.string().uuid(), limit: z.number().int().min(1).max(200).optional() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const session = await portalSession();
+    if (!session) return { ok: false, error: "forbidden", history: [] };
+
+    const { data: lead } = await session.db
+      .from("leads")
+      .select("id, space_id")
+      .eq("id", data.leadId)
+      .maybeSingle();
+    if (!lead || lead.space_id !== session.me.spaceId) return { ok: false, error: "not_found" };
+
+    const { data: history } = await session.db
+      .from("activities")
+      .select("id, type, title, detail, created_at, actor")
+      .eq("lead_id", data.leadId)
+      .order("created_at", { ascending: false })
+      .limit(data?.limit ?? 50);
+
+    return { ok: true, error: null, history: (history ?? []) as Array<Record<string, any>> };
+  });
+
 /** The client's next actions, derived from real data only. */
 export const getPortalActions = createServerFn({ method: "GET" }).handler(async () => {
   const session = await portalSession();

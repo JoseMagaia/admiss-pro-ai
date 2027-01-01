@@ -345,6 +345,7 @@ const en: Dict = {
   "portal.upgrade.available_on": "Available on the {plan} plan.",
   "portal.plan.growth": "Growth",
   "portal.logout": "Sign out",
+  "portal.history": "History",
   "portal.no_access": "No client area is available for your account.",
   "portal.contact_whatsapp": "WhatsApp",
 };
@@ -671,6 +672,7 @@ const pt: Dict = {
   "portal.upgrade.available_on": "Disponível no plano {plan}.",
   "portal.plan.growth": "Growth",
   "portal.logout": "Sair",
+  "portal.history": "Histórico",
   "portal.no_access": "Não há área de cliente disponível para a sua conta.",
   "portal.contact_whatsapp": "WhatsApp",
 };

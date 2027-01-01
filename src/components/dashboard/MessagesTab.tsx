@@ -10,7 +10,6 @@ import {
   UserCog,
   Send,
   Clock,
-  History,
   Calendar,
   Tag,
   X,
@@ -271,10 +270,9 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
   const [newMessage, setNewMessage] = useState("");
 
   // Filter which conversations show up in the list.
-  type ResponderFilter = "all" | "ai" | "human" | "unread_lead";
+  type ResponderFilter = "all" | "unread_lead";
   const [responderFilter, setResponderFilter] = useState<ResponderFilter>("all");
-  type SortMode = "recent" | "oldest";
-  const [sortMode, setSortMode] = useState<SortMode>("recent");
+  const SORT_RECENT = "recent" as const;
 
   // Pending attachment for the next outbound message.
   type PendingAttachment = {
@@ -345,18 +343,16 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
 
   const threads = useMemo(() => {
     const filtered = rawThreads.filter((t) => {
-      if (responderFilter === "ai" && t.human_takeover) return false;
-      if (responderFilter === "human" && !t.human_takeover) return false;
       if (responderFilter === "unread_lead" && t.last_sender !== "lead") return false;
       return true;
     });
     const sorted = [...filtered].sort((a, b) => {
       const at = new Date(a.last_message_at ?? a.conversation_updated_at ?? 0).getTime();
       const bt = new Date(b.last_message_at ?? b.conversation_updated_at ?? 0).getTime();
-      return sortMode === "recent" ? bt - at : at - bt;
+      return bt - at; // always recent first
     });
     return sorted;
-  }, [rawThreads, responderFilter, sortMode]);
+  }, [rawThreads, responderFilter]);
 
   // Auto-load additional pages when the sentinel scrolls into view, or when
   // client-side filters hide most of what the server returned.
@@ -695,62 +691,28 @@ export function MessagesTab({ pendingConversation, onPendingHandled }: MessagesT
               className="pl-9"
             />
           </div>
-          {/* Queue filters as pills: what needs a reply, who is AI-handled, who is human. */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {(
-              [
-                ["all", space.t("common.all")],
-                ["unread_lead", space.t("inbox.awaiting")],
-                ["ai", space.t("inbox.ai_filter")],
-                ["human", space.t("inbox.human_filter")],
-              ] as Array<[ResponderFilter, string]>
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setResponderFilter(id)}
-                className={cn(
-                  "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                  responderFilter === id
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted/50",
-                )}
-              >
-                {id === "unread_lead" && (
-                  <span
-                    className={cn(
-                      "h-2 w-2 rounded-full",
-                      responderFilter === id ? "bg-primary-foreground" : "bg-emerald-500",
-                    )}
-                  />
-                )}
-                {label}
-              </button>
-            ))}
-            <button
-              onClick={() => setSortMode((m) => (m === "recent" ? "oldest" : "recent"))}
-              title={sortMode === "recent" ? "Newest first" : "Oldest first"}
-              className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-muted-foreground hover:bg-muted/50"
-            >
-              {sortMode === "recent" ? <Clock className="h-3.5 w-3.5" /> : <History className="h-3.5 w-3.5" />}
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
+          {/* Minimal filter: only "Awaiting reply" toggle */}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={responderFilter === "unread_lead"}
+              onChange={(e) => setResponderFilter(e.target.checked ? "unread_lead" : "all")}
+              className="h-4 w-4 rounded border-border"
+            />
+            <span>{space.t("inbox.awaiting")}</span>
+          </label>
+          <div className="flex gap-1">
             <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setNewOpen(true)}>
-              <Plus className="h-4 w-4" /> New
+              <Plus className="h-4 w-4" />
             </Button>
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
               className="gap-1.5"
               onClick={() => syncMutation.mutate()}
               disabled={syncMutation.isPending}
             >
-              {syncMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              Sync
+              {syncMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             </Button>
           </div>
         </div>

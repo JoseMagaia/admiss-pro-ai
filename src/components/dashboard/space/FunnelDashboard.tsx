@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Info } from "lucide-react";
+import { Info, ArrowRight, CheckCircle, AlertTriangle, Loader2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { usePersistentState } from "@/hooks/usePersistentState";
 import { getFunnelData } from "@/lib/space/workspace.functions";
+import { getConversionReportData } from "@/lib/conversions.functions";
 import {
   computeFunnel, fieldDisplay, formatNumber, hasOutcome, outcomesDue, pct, rangeForPeriod, stageForKey, type ApptLite,
 } from "@/lib/space/config";
@@ -35,6 +37,17 @@ export function FunnelDashboard() {
     enabled: sp.ready,
     staleTime: 60_000,
   });
+
+  // Conversion tracking for Meta ads optimization
+  const convFn = useServerFn(getConversionReportData);
+  const { data: convData, isLoading: convLoading } = useQuery({
+    queryKey: ["conversion-report", cfg.spaceId, range.from, range.to],
+    queryFn: () => convFn({ data: { from: range.from, to: range.to } }),
+    enabled: sp.ready,
+    staleTime: 60_000,
+  });
+
+  const convReport = convData?.report ?? null;
 
   const m = useMemo(() => {
     const records = (data?.records ?? []) as Rec[];
@@ -158,6 +171,97 @@ export function FunnelDashboard() {
                   {t("dash.unmapped", { n: m.funnel.unmappedIds.length })}
                 </button>
               )}
+            </section>
+
+            {/* Conversion Tracking for Meta Ads Optimization */}
+            <section className="rounded-2xl border bg-card p-5 shadow-card">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="flex items-center gap-2">
+                  <ArrowRight className="h-4 w-4 text-primary" />
+                  Meta Ads Conversion Tracking
+                </CardTitle>
+                {convLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                ) : convReport ? (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    {convReport.rows.length > 0 ? (
+                      <>
+                        <CheckCircle className="h-3 w-3 text-emerald-500" />
+                        <span>Tracking active — {convReport.rows.length} sources</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="h-3 w-3 text-amber-500" />
+                        <span>No tracked conversations yet</span>
+                      </>
+                    )}
+                  </span>
+                ) : null}
+              </CardHeader>
+              <CardContent>
+                {!convLoading && convReport ? (
+                  <>
+                    <div className="grid gap-2 sm:grid-cols-3 mb-4">
+                      <div className="rounded-xl border bg-muted/50 p-3 text-center">
+                        <p className="text-xs text-muted-foreground">Conversations (tracked)</p>
+                        <p className="font-display text-xl font-semibold">{convReport.totals.conversations}</p>
+                      </div>
+                      <div className="rounded-xl border bg-muted/50 p-3 text-center">
+                        <p className="text-xs text-muted-foreground">Qualified</p>
+                        <p className="font-display text-xl font-semibold">{convReport.totals.qualified}</p>
+                      </div>
+                      <div className="rounded-xl border bg-muted/50 p-3 text-center">
+                        <p className="text-xs text-muted-foreground">Booked</p>
+                        <p className="font-display text-xl font-semibold">{convReport.totals.booked}</p>
+                      </div>
+                    </div>
+                    <div className="rounded-lg border bg-muted/30 p-3 mb-3">
+                      <p className="text-xs font-medium mb-2">Meta Event Mapping</p>
+                      <div className="grid gap-1 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Conversation Started</span>
+                          <code className="px-1.5 py-0.5 rounded bg-muted text-primary">LeadSubmitted</code>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Lead Qualified</span>
+                          <code className="px-1.5 py-0.5 rounded bg-muted text-primary">QualifiedLead</code>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Meeting Booked</span>
+                          <code className="px-1.5 py-0.5 rounded bg-muted text-primary">OrderCreated</code>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="rounded-lg border bg-muted/30 p-3">
+                      <p className="text-xs font-medium mb-2">Top Sources</p>
+                      <div className="space-y-1 max-h-40 overflow-y-auto">
+                        {convReport.rows.slice(0, 5).map((row, i) => (
+                          <div key={i} className="flex items-center justify-between gap-2 text-xs p-1.5 rounded hover:bg-muted/50">
+                            <span className="truncate font-medium">{row.ad_id ? `Ad ${row.ad_id}` : row.keyword || row.source_method}</span>
+                            <span className="text-muted-foreground">{row.leads} leads → {row.qualified} qualified → {row.booked} booked</span>
+                            <span className="tabular-nums font-semibold">{row.qualified_rate ? `${Math.round(row.qualified_rate * 100)}%` : "—"}</span>
+                          </div>
+                        ))}
+                        {convReport.rows.length === 0 && <p className="text-xs text-muted-foreground text-center py-2">No attributed conversations yet. Run ads with click-to-WhatsApp.</p>}
+                      </div>
+                    </div>
+                    <p className="mt-3 text-xs text-muted-foreground text-center">
+                      Events sent to Meta via Conversions API for Business Messaging.{' '}
+                      <a href="#" className="underline hover:text-primary">Configure in Settings → Conversions</a>
+                    </p>
+                  </>
+                ) : convLoading ? (
+                  <div className="space-y-3">
+                    <Skeleton className="h-8 w-full" />
+                    <Skeleton className="h-20 w-full" />
+                    <Skeleton className="h-20 w-full" />
+                  </div>
+                ) : (
+                  <p className="text-center text-sm text-muted-foreground py-4">
+                    Conversion tracking not configured. <a href="#" className="underline hover:text-primary">Enable in Settings → Conversions</a>
+                  </p>
+                )}
+              </CardContent>
             </section>
 
             <div className="grid gap-4 lg:grid-cols-2">
