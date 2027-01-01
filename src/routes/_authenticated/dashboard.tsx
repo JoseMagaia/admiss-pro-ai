@@ -24,6 +24,8 @@ import {
   Loader2,
   MoreHorizontal,
   TrendingUp,
+  UserCircle,
+  ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -93,7 +95,7 @@ const FILTERABLE_TABS: Record<string, string> = {
 };
 
 function Dashboard() {
-  const { loading, profile, signOut } = useAuth();
+  const { loading, profile, signOut, viewAs, exitViewAs } = useAuth();
   const [tab, setTab] = useState<TabId>("today");
   const space = useSpace();
   const search = Route.useSearch();
@@ -198,6 +200,46 @@ function Dashboard() {
             <p className="truncate text-sm font-medium">{profile.full_name ?? profile.email}</p>
             <p className="text-xs text-sidebar-foreground/60">{role ? ROLE_LABELS[role] : "No role"}</p>
           </div>
+          {role === "super_admin" && (
+            <div className="relative">
+              <button
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+              >
+                <UserCircle className="h-4 w-4" />
+                <span className="flex-1 truncate">View as...</span>
+                <ChevronDown className="h-4 w-4" />
+              </button>
+              <div className="absolute bottom-full left-0 right-0 mb-1 z-10">
+                <div className="rounded-lg border bg-popover p-1 shadow-lg">
+                  {(["admin", "agent", "client"] as const).map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => viewAs(r)}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm font-medium transition-colors",
+                        profile.viewAsRole === r
+                          ? "bg-primary text-primary-foreground"
+                          : "text-sidebar-foreground hover:bg-sidebar-accent/50",
+                      )}
+                    >
+                      {profile.viewAsRole === r && <span className="h-3 w-3 flex-shrink-0">✓</span>}
+                      <span>{ROLE_LABELS[r]}</span>
+                    </button>
+                  ))}
+                  {profile.viewAsRole && (
+                    <button
+                      onClick={exitViewAs}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors",
+                      )}
+                    >
+                      <span>Exit view-as mode</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
           <button
             onClick={signOut}
             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"

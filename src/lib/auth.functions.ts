@@ -210,3 +210,48 @@ export const setUserPermission = createServerFn({ method: "POST" })
       .eq("permission", data.permission);
     return { ok: !error, error: error?.message ?? null };
   });
+
+/**
+ * Super admin only: generate a short-lived access token for viewing the app
+ * as another role (admin, agent, or client). The token is minted via the
+ * Supabase admin API and expires in 1 hour.
+ */
+export const generateViewAsToken = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ targetRole: z.enum(["admin", "agent", "client"]) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { assertRole } = await import("@/integrations/supabase/role-guard.server");
+    try {
+      const allowedRoles: AppRole[] = ["super_admin"];
+      await assertRole(allowedRoles);
+    } catch (e) {
+      return { ok: false, error: (e as Error).message, token: null, expiresAt: null };
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: userData } = await supabaseAdmin.auth.admin.listUsers();
+    // Find any user with the target role to impersonate
+    const { data: roleUser } = await supabaseAdmin
+      .from("user_roles")
+      .select("user_id")
+      .filter("role", "eq", data.targetRole)
+      .limit(1)
+      .maybeSingle();
+    const targetUserId = roleUser?.user_id ?? userData.users[0]?.id;
+    if (!targetUserId) return { ok: false, error: "No user found with target role", token: null, expiresAt: null };
+    // Generate a session for the target user using admin API
+    const { data: sessionData, error } = await supabaseAdmin.auth.admin.generateLink({
+      type: "recovery",
+      email: userData.users.find((u) => u.id === targetUserId)?.email ?? "",
+    });
+    if (error || !sessionData) {
+      return { ok: false, error: "Failed to generate token", token: null, expiresAt: null };
+    }
+    // The access_token is in the generated link URL
+    const linkProps = sessionData.properties as any;
+    const accessToken = linkProps?.access_token ?? linkProps?.token ?? linkProps?.url?.split("access_token=")[1]?.split("&")[0];
+    if (!accessToken) {
+      return { ok: false, error: "Failed to generate token", token: null, expiresAt: null };
+    }
+    return { ok: true, error: null, token: accessToken, expiresAt: new Date(Date.now() + 3600_000).toISOString() };
+  });
