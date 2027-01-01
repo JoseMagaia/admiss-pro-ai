@@ -70,6 +70,13 @@ export type ActiveSpaceContext = {
 // The caller's resolved active Space, with its feature flags and limits. Used
 // by the dashboard to gate features and show a suspended notice.
 export const getActiveSpaceContext = createServerFn({ method: "GET" }).handler(async (): Promise<ActiveSpaceContext> => {
+  const { getRequestUser } = await import("@/integrations/supabase/role-guard.server");
+  const { TEAM_ROLES } = await import("./roles");
+  const me = await getRequestUser();
+  // Internal workspace context: the client role lives in the portal, not here.
+  if (!me?.role || !(TEAM_ROLES as readonly string[]).includes(me.role)) {
+    return { spaceId: null, name: "", plan: "", status: "active", isSuperAdmin: false, flags: {}, limits: {} };
+  }
   const { resolveSpaceContext } = await import("./space-context.server");
   const ctx = await resolveSpaceContext();
   if (!ctx) {
@@ -100,6 +107,9 @@ export const listMySpaces = createServerFn({ method: "GET" }).handler(async () =
   const { getRequestUser } = await import("@/integrations/supabase/role-guard.server");
   const u = await getRequestUser();
   if (!u) return { spaces: [], isSuperAdmin: false, error: "Unauthorized" };
+  // The client role never switches Spaces; it gets its results portal instead.
+  const { TEAM_ROLES } = await import("./roles");
+  if (u.role === "client") return { spaces: [], isSuperAdmin: false, error: null };
   const db = await admin();
   const isSuper = u.role === "super_admin";
 
@@ -358,7 +368,7 @@ export const addSpaceMember = createServerFn({ method: "POST" })
       .object({
         spaceId: z.string().uuid(),
         userId: z.string().uuid(),
-        role: z.enum(["admin", "agent"]),
+        role: z.enum(["admin", "agent", "client"]),
       })
       .parse(d),
   )

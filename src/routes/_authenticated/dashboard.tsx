@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { SpaceProvider, useSpace } from "@/components/dashboard/space/SpaceProvider";
 import { WorkspaceHost } from "@/components/dashboard/space/WorkspaceHost";
 import { TodayTab } from "@/components/dashboard/space/TodayTab";
@@ -21,10 +21,12 @@ import {
   ArrowLeft,
   LogOut,
   Loader2,
+  MoreHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Toaster } from "@/components/ui/sonner";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LeadsTab } from "@/components/dashboard/LeadsTab";
 import { MessagesTab } from "@/components/dashboard/MessagesTab";
 import { BookingsTab } from "@/components/dashboard/BookingsTab";
@@ -67,7 +69,7 @@ function DashboardPage() {
 const ALL_TABS = [
   { id: "today", label: "Today", icon: ListTodo },
   { id: "dashboard", label: "Dashboard", icon: BarChart3 },
-  { id: "messages", label: "Messages", icon: MessageSquare },
+  { id: "messages", label: "Inbox", icon: MessageSquare },
   { id: "bookings", label: "Bookings", icon: Calendar },
   { id: "pipeline", label: "Pipeline", icon: KanbanSquare },
   { id: "meeting_outcomes", label: "Meeting Outcomes", icon: ClipboardCheck },
@@ -98,6 +100,7 @@ function Dashboard() {
     [navigate],
   );
   const [globalQuery, setGlobalQuery] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [pendingConversation, setPendingConversation] = useState<string | null>(null);
   const brand = useBranding();
 
@@ -120,6 +123,8 @@ function Dashboard() {
   }
 
   const role = profile.role;
+  // The client role never sees the internal workspace — it lives in the portal.
+  if (role === "client") return <Navigate to="/portal" replace />;
   const flags = spaceCtx?.flags ?? {};
   const isSuperAdmin = spaceCtx?.isSuperAdmin ?? role === "super_admin";
   const suspended = spaceCtx?.status === "suspended" && !isSuperAdmin;
@@ -138,7 +143,13 @@ function Dashboard() {
   });
   const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id ?? "leads";
   const tabLabel = (t: { id: string; label: string }) =>
-    t.id === "today" ? space.t("nav.today") : t.id === "dashboard" ? space.t("nav.dashboard") : t.label;
+    t.id === "today"
+      ? space.t("nav.today")
+      : t.id === "dashboard"
+        ? space.t("nav.dashboard")
+        : t.id === "messages"
+          ? space.t("nav.inbox")
+          : t.label;
 
 
   return (
@@ -201,31 +212,25 @@ function Dashboard() {
 
       {/* Main */}
       <main className="flex-1 overflow-x-hidden">
-        {/* Mobile tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto border-b bg-card px-3 py-2 lg:hidden">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium",
-                activeTab === t.id ? "bg-primary text-primary-foreground" : "text-muted-foreground",
-              )}
-            >
-              <t.icon className="h-4 w-4" />
-              {tabLabel(t)}
+        {/* Mobile top bar: brand + theme + sign out. Tab navigation lives in the bottom bar. */}
+        <div className="flex items-center justify-between border-b bg-card px-4 py-2.5 lg:hidden">
+          <span className="flex items-center gap-2 font-display font-semibold">
+            <img
+              src={brand.logoDark}
+              alt=""
+              className="w-auto object-contain"
+              style={{ height: `${(32 * brand.scale) / 100}px`, maxWidth: `${(120 * brand.scale) / 100}px` }}
+            />
+          </span>
+          <span className="flex items-center gap-1">
+            <ThemeToggle variant="icon" />
+            <button onClick={signOut} className="rounded-lg p-1.5 text-muted-foreground" aria-label="Sign out">
+              <LogOut className="h-4 w-4" />
             </button>
-          ))}
-          <ThemeToggle variant="icon" className="ml-auto shrink-0" />
-          <button
-            onClick={signOut}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm text-muted-foreground"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+          </span>
         </div>
 
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="mx-auto max-w-7xl px-4 py-6 pb-24 sm:px-6 lg:pb-6">
           <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
             <div>
             <h1 className="font-display text-2xl font-bold">
@@ -280,6 +285,73 @@ function Dashboard() {
 
         </div>
       </main>
+
+      {/* Mobile bottom navigation: large targets, icon + short label, nothing essential hidden. */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 backdrop-blur lg:hidden">
+        <div className="mx-auto flex max-w-md items-stretch">
+          {(
+            [
+              ["today", ListTodo],
+              ["messages", MessageSquare],
+              ["pipeline", KanbanSquare],
+              ["bookings", Calendar],
+            ] as Array<[string, typeof ListTodo]>
+          )
+            .filter(([id]) => tabs.some((t) => t.id === id))
+            .map(([id, Icon]) => {
+              const t = tabs.find((x) => x.id === id)!;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setTab(id as TabId)}
+                  className={cn(
+                    "flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-medium",
+                    activeTab === id ? "text-primary" : "text-muted-foreground",
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span className="max-w-[72px] truncate">{tabLabel(t)}</span>
+                </button>
+              );
+            })}
+          <button
+            onClick={() => setMoreOpen(true)}
+            className={cn(
+              "flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-medium",
+              moreOpen ? "text-primary" : "text-muted-foreground",
+            )}
+          >
+            <MoreHorizontal className="h-5 w-5" />
+            <span>{space.t("nav.more")}</span>
+          </button>
+        </div>
+      </nav>
+      <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{space.t("nav.more")}</DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-2">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => {
+                  setTab(t.id);
+                  setMoreOpen(false);
+                }}
+                className={cn(
+                  "flex items-center gap-2 rounded-xl border p-3 text-sm font-medium",
+                  activeTab === t.id ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted/50",
+                )}
+              >
+                <t.icon className="h-4 w-4" />
+                <span className="truncate">{tabLabel(t)}</span>
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Toaster position="top-right" richColors />
     </div>
     </WorkspaceHost>

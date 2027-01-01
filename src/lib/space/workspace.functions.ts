@@ -14,6 +14,9 @@ async function session(opts: { team?: boolean } = {}) {
   const { getRequestUser } = await import("@/integrations/supabase/role-guard.server");
   const me = await getRequestUser();
   if (!me?.role) return null;
+  // Internal workspace: the client role has no access, by design.
+  const { TEAM_ROLES } = await import("@/lib/roles");
+  if (!(TEAM_ROLES as readonly string[]).includes(me.role)) return null;
   const ctx = await spaceCtx();
   if (!ctx || (ctx.status === "suspended" && !ctx.isSuperAdmin)) return null;
   const db = await scopedDb();

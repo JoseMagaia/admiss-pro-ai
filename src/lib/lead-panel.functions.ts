@@ -6,14 +6,15 @@ import type { Row, HistoryEntry } from "./lead-panel-helpers";
 export const getLeadPanel = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ phone: z.string().min(3).max(60) }).parse(d))
   .handler(async ({ data }) => {
-    const { isAuthed } = await import("./dashboard-helpers");
+    const { isTeamMember } = await import("./dashboard-helpers");
     const { buildLeadPanel } = await import("./lead-panel-helpers");
-    if (!(await isAuthed())) {
+    if (!(await isTeamMember())) {
       return {
         lead: null as Row | null,
         notes: [] as Row[],
         tickets: [] as Row[],
         history: [] as HistoryEntry[],
+        next_appointment: null,
       };
     }
     return buildLeadPanel(data.phone);
@@ -67,9 +68,9 @@ const TP = "[Touchpoint]";
 export const listLeadHistories = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ phones: z.array(z.string().max(60)).max(1000) }).parse(d))
   .handler(async ({ data }) => {
-    const { scopedDb, isAuthed } = await import("./dashboard-helpers");
+    const { scopedDb, isTeamMember } = await import("./dashboard-helpers");
     type N = { id: string; phone_number: string | null; body: string; author_label: string | null; created_at: string };
-    if (!(await isAuthed()) || data.phones.length === 0) return { notes: [] as N[] };
+    if (!(await isTeamMember()) || data.phones.length === 0) return { notes: [] as N[] };
     const db = await scopedDb();
     const { data: rows } = await db
       .from("lead_notes")

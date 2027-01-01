@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { scopedDb, guard, isAuthed, ANY_ROLE } from "./dashboard-helpers";
+import { scopedDb, guard, isTeamMember, ANY_ROLE } from "./dashboard-helpers";
 import {
   computeSlots,
   type AvailabilityRule,
@@ -14,7 +14,7 @@ const ADMIN_ROLES: AppRole[] = ["super_admin", "admin"];
 /* ------------------------------ CALENDARS ------------------------------ */
 
 export const listCalendars = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { calendars: [], availability: [], exceptions: [] };
+  if (!(await isTeamMember())) return { calendars: [], availability: [], exceptions: [] };
   const db = await scopedDb();
   const [{ data: calendars }, { data: availability }, { data: exceptions }] = await Promise.all([
     db.from("calendars").select("*").order("created_at", { ascending: true }),
@@ -167,7 +167,7 @@ export const listSlots = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    if (!(await isAuthed())) return { slots: [] };
+    if (!(await isTeamMember())) return { slots: [] };
     const db = await scopedDb();
     const [{ data: cal }, { data: rules }, { data: exceptions }, { data: booked }] = await Promise.all([
       db.from("calendars").select("*").eq("id", data.calendar_id).maybeSingle(),

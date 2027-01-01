@@ -1,7 +1,7 @@
 // Shared runtime helpers for src/lib/dashboard.functions.ts.
 // Kept in a sibling module so the server-function file stays a thin wrapper
 // (the server-fn splitter strips runtime siblings from *.functions.ts files).
-import { ALL_ROLES, type AppRole } from "@/lib/roles";
+import { ALL_ROLES, TEAM_ROLES, type AppRole } from "@/lib/roles";
 
 // Resolve the caller's active Space (honors x-space-id, validates membership).
 export async function spaceCtx() {
@@ -34,11 +34,21 @@ export async function guard(allowed: AppRole[]) {
   return assertRole(allowed);
 }
 
-// Returns true when the caller is authenticated with any role. Use for reads.
+// Returns true when the caller is authenticated with any role. Use for reads
+// that are safe for every role (own profile). Internal data must use isTeamMember.
 export async function isAuthed(): Promise<boolean> {
   const { getRequestUser } = await import("@/integrations/supabase/role-guard.server");
   const u = await getRequestUser();
   return Boolean(u?.role);
 }
 
+// Returns true when the caller is a FLIQ team member (super admin, admin or
+// agent). The client role is excluded everywhere internal data is served.
+export async function isTeamMember(): Promise<boolean> {
+  const { getRequestUser } = await import("@/integrations/supabase/role-guard.server");
+  const u = await getRequestUser();
+  return Boolean(u?.role && TEAM_ROLES.includes(u.role));
+}
+
 export const ANY_ROLE = ALL_ROLES;
+export const TEAM_ONLY = TEAM_ROLES;

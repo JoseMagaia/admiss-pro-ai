@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Building2, BookOpen, Bot, Variable, Webhook, FlaskConical, Plug, Cpu, UserCog, Network, Boxes, Ticket, Server, Volume2, CalendarClock, SlidersHorizontal } from "lucide-react";
+import { Building2, BookOpen, Bot, Variable, Webhook, FlaskConical, Plug, Cpu, UserCog, Network, Boxes, Ticket, Server, Volume2, CalendarClock, SlidersHorizontal, UserRound } from "lucide-react";
 import { SpaceSetup } from "./space/SpaceSetup";
 import { cn } from "@/lib/utils";
 import { CompanySettingsForm, ProgramSettingsForm, ChatwootSettingsForm } from "./settings/SettingsForms";
@@ -15,6 +15,7 @@ import { TicketSettings } from "./settings/TicketSettings";
 import { McpServerDocs } from "./settings/McpServerDocs";
 import { AudioDeliverySettings } from "./settings/AudioDeliverySettings";
 import { CalcomSettings } from "./settings/CalcomSettings";
+import { ClientPortalSettings } from "./settings/ClientPortalSettings";
 import { canAccessSettingsSection, type AppRole } from "@/lib/roles";
 
 const SECTIONS = [
@@ -30,6 +31,7 @@ const SECTIONS = [
   { id: "ticketing", label: "Ticketing", icon: Ticket },
   { id: "audio", label: "Audio", icon: Volume2 },
   { id: "calcom", label: "Cal.com", icon: CalendarClock },
+  { id: "client_portal", label: "Cliente", icon: UserRound },
   { id: "lab", label: "Prompt Lab", icon: FlaskConical },
   { id: "users", label: "Users", icon: UserCog },
   { id: "spaces", label: "Spaces", icon: Boxes },
@@ -81,6 +83,7 @@ export function SettingsTab({ role }: { role: AppRole | null }) {
         {activeSection === "ticketing" && <TicketSettings />}
         {activeSection === "audio" && <AudioDeliverySettings />}
         {activeSection === "calcom" && <CalcomSettings />}
+        {activeSection === "client_portal" && <ClientPortalSettings />}
         {activeSection === "lab" && <PromptTestingLab />}
         {activeSection === "users" && <UserManagement />}
         {activeSection === "spaces" && <SpacesManager />}

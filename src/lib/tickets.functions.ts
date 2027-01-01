@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { scopedDb, activeSpaceId, guard, isAuthed, ANY_ROLE } from "./dashboard-helpers";
+import { scopedDb, activeSpaceId, guard, isTeamMember, ANY_ROLE } from "./dashboard-helpers";
 import { ALL_ROLES, type AppRole } from "@/lib/roles";
 
 const ADMIN_ROLES: AppRole[] = ["super_admin", "admin"];
@@ -8,7 +8,7 @@ const ADMIN_ROLES: AppRole[] = ["super_admin", "admin"];
 /* ------------------------------- QUEUES ------------------------------- */
 
 export const listQueues = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { queues: [] };
+  if (!(await isTeamMember())) return { queues: [] };
   const db = await scopedDb();
   const { data } = await db.from("ticket_queues").select("*").order("position", { ascending: true });
   return { queues: data ?? [] };
@@ -94,7 +94,7 @@ export const deleteQueue = createServerFn({ method: "POST" })
 
 /** Queue staffing: which users belong to which queue. */
 export const listQueueMembers = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { members: [] };
+  if (!(await isTeamMember())) return { members: [] };
   const db = await scopedDb();
   const { data } = await db.from("ticket_queue_members").select("queue_id, user_id");
   return { members: (data ?? []) as Array<{ queue_id: string; user_id: string }> };
@@ -103,7 +103,7 @@ export const listQueueMembers = createServerFn({ method: "GET" }).handler(async 
 /* --------------------------------- TAGS -------------------------------- */
 
 export const listTags = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { tags: [] };
+  if (!(await isTeamMember())) return { tags: [] };
   const db = await scopedDb();
   const { data } = await db.from("tags").select("*").order("name", { ascending: true });
   return { tags: data ?? [] };
@@ -182,7 +182,7 @@ export const listTickets = createServerFn({ method: "POST" })
 export const listTicketEvents = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ ticketId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
-    if (!(await isAuthed())) return { events: [] };
+    if (!(await isTeamMember())) return { events: [] };
     const db = await scopedDb();
     const { data: events } = await db
       .from("ticket_events")
@@ -449,7 +449,7 @@ export const broadcastNotification = createServerFn({ method: "POST" })
 
 /** Members of the active space (for assignment pickers). */
 export const listAssignableUsers = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { users: [] };
+  if (!(await isTeamMember())) return { users: [] };
   const sid = await activeSpaceId();
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: members } = await supabaseAdmin

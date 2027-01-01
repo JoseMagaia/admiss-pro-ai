@@ -1,13 +1,18 @@
 // Client-safe role definitions and permission helpers (no secrets).
-export type AppRole = "super_admin" | "admin" | "agent";
+export type AppRole = "super_admin" | "admin" | "agent" | "client";
 
 export const ROLE_LABELS: Record<AppRole, string> = {
   super_admin: "Super Admin",
   admin: "Admin",
   agent: "Agent",
+  client: "Client",
 };
 
-export const ALL_ROLES: AppRole[] = ["super_admin", "admin", "agent"];
+export const ALL_ROLES: AppRole[] = ["super_admin", "admin", "agent", "client"];
+
+/** Roles that operate the internal FLIQ workspace. The client role never joins this list:
+ * every internal surface guards against it server-side, not just in the UI. */
+export const TEAM_ROLES: AppRole[] = ["super_admin", "admin", "agent"];
 
 // Dashboard top-level tabs each role may access.
 export const TAB_ACCESS: Record<string, AppRole[]> = {
@@ -38,16 +43,19 @@ export const SETTINGS_ACCESS: Record<string, AppRole[]> = {
   ticketing: ["super_admin", "admin"], // Ticket queues, tags and broadcasts
   audio: ["super_admin"], // Audio delivery format (mp3 file, voice note…)
   calcom: ["super_admin"], // Cal.com scheduling (AI books and confirms meetings)
+  client_portal: ["super_admin", "admin"], // the Space's client results area (goal, ledger, disputes)
   mcp: ["super_admin"], // Remote MCP server documentation & endpoints
 };
 
 export function canAccessTab(role: AppRole | null | undefined, tab: string): boolean {
   if (!role) return false;
+  if (role === "client") return false; // the client never sees internal tabs
   return TAB_ACCESS[tab]?.includes(role) ?? false;
 }
 
 export function canAccessSettingsSection(role: AppRole | null | undefined, section: string): boolean {
   if (!role) return false;
+  if (role === "client") return false; // the client never sees internal settings
   return SETTINGS_ACCESS[section]?.includes(role) ?? false;
 }
 

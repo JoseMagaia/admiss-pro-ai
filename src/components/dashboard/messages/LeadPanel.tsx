@@ -10,12 +10,14 @@ import {
   Trash2,
   Phone,
   Mail,
+  Calendar,
   Tag as TagIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { EditableLeadName } from "@/components/dashboard/EditableLeadName";
+import { StageBadge } from "@/components/dashboard/StageBadge";
 import { getLeadPanel, addLeadNote, deleteLeadNote } from "@/lib/lead-panel.functions";
 
 /** Right-hand context panel: lead profile, running notes and full activity history. */
@@ -74,11 +76,26 @@ export function LeadPanel({ phone }: { phone: string }) {
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
           <Phone className="h-3 w-3" /> {phone}
         </p>
-        {lead?.qualification_status && (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">
-            {String(lead.qualification_status)}
-          </span>
-        )}
+        {/* Visual summary: stage, next booking and origin at a glance. */}
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          {lead?.qualification_status && <StageBadge stage={String(lead.qualification_status)} className="px-2 py-0.5 text-[10px]" />}
+          {data?.next_appointment?.appointment_date && (
+            <span className="flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+              <Calendar className="h-3 w-3" />
+              {new Date(String(data.next_appointment.appointment_date)).toLocaleString(undefined, {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          )}
+          {lead?.source && (
+            <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              <TagIcon className="h-3 w-3" /> {String(lead.source)}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="flex border-b text-xs">

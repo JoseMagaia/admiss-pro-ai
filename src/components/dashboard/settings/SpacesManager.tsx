@@ -337,7 +337,7 @@ function MembersDialog({ space, onClose }: { space: SpaceRow; onClose: () => voi
   const users = (data?.users ?? []) as AssignableUser[];
 
   const [selectedUser, setSelectedUser] = useState("");
-  const [selectedRole, setSelectedRole] = useState<"admin" | "agent">("agent");
+  const [selectedRole, setSelectedRole] = useState<"admin" | "agent" | "client">("agent");
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["space-members", space.id] });
   const invalidateSpaces = () => qc.invalidateQueries({ queryKey: ["spaces"] });
@@ -405,13 +405,14 @@ function MembersDialog({ space, onClose }: { space: SpaceRow; onClose: () => voi
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Role</Label>
-              <Select value={selectedRole} onValueChange={(v) => setSelectedRole(v as "admin" | "agent")}>
+              <Select value={selectedRole} onValueChange={(v) => setSelectedRole(v as "admin" | "agent" | "client")}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="admin">Admin</SelectItem>
                   <SelectItem value="agent">Agent</SelectItem>
+                  <SelectItem value="client">Client</SelectItem>
                 </SelectContent>
               </Select>
             </div>

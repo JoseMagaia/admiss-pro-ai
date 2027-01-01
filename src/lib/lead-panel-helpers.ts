@@ -107,10 +107,22 @@ export async function buildLeadPanel(phone: string) {
 
   history.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 
+  // Next upcoming commitment for the side panel's booking chip.
+  const appts = ((apptRes.data ?? []) as Array<Record<string, unknown>>).map(plain);
+  const upcoming = appts
+    .filter((a) => {
+      const t = Date.parse(String(a.appointment_date ?? ""));
+      return Number.isFinite(t) && t >= Date.now() && a.status !== "cancelled" && a.status !== "archived";
+    })
+    .sort((a, b) => String(a.appointment_date ?? "").localeCompare(String(b.appointment_date ?? "")))[0] ?? null;
+
   return {
     lead: lead ? plain(lead) : null,
     notes: notes.map(plain),
     tickets: tickets.map(plain),
     history: history.slice(0, 200),
+    next_appointment: upcoming
+      ? { id: String(upcoming.id), appointment_date: String(upcoming.appointment_date ?? ""), status: String(upcoming.status ?? "") }
+      : null,
   };
 }

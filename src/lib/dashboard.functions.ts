@@ -1,13 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { type AppRole } from "@/lib/roles";
-import { spaceCtx, scopedDb, activeSpaceId, guard, isAuthed, ANY_ROLE } from "@/lib/dashboard-helpers";
+import { spaceCtx, scopedDb, activeSpaceId, guard, isTeamMember, ANY_ROLE } from "@/lib/dashboard-helpers";
 
 
 /* ----------------------------- LEADS ----------------------------- */
 
 export const listLeads = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { leads: [], total: 0, error: "Unauthorized" };
+  if (!(await isTeamMember())) return { leads: [], total: 0, error: "Unauthorized" };
   const db = await scopedDb();
   const { data, error, count } = await db
     .from("leads")
@@ -129,6 +129,8 @@ type ConversationRow = {
 type LeadIdentityRow = {
   phone_number: string;
   lead_name: string | null;
+  qualification_status?: string | null;
+  source?: string | null;
 };
 
 type MessageThread = {
@@ -143,6 +145,12 @@ type MessageThread = {
   match_message_content: string | null;
   match_message_at: string | null;
   match_sender: string | null;
+  /** Stage key of the lead (chip in the conversation list). */
+  stage: string | null;
+  /** Lead origin (chip in the list + side panel). */
+  source: string | null;
+  /** Next upcoming appointment for this conversation (booking chip). */
+  next_appointment_at: string | null;
 };
 
 function phoneCandidates(phone: string): string[] {
@@ -172,6 +180,9 @@ function mergeThread(
     match_message_content: null,
     match_message_at: null,
     match_sender: null,
+    stage: null,
+    source: null,
+    next_appointment_at: null,
   };
   threads.set(phone, { ...existing, ...patch });
 }
@@ -180,7 +191,7 @@ function mergeThread(
 // app timeline. WhatsApp Cloud / Evolution report status instead, since those
 // providers only deliver through webhooks.
 export const syncInbox = createServerFn({ method: "POST" }).handler(async () => {
-  if (!(await isAuthed())) return { reports: [], imported: 0, error: "Unauthorized" };
+  if (!(await isTeamMember())) return { reports: [], imported: 0, error: "Unauthorized" };
   try {
     const db = await scopedDb();
     const { syncInboxes } = await import("@/lib/inbox-sync.server");
@@ -193,7 +204,7 @@ export const syncInbox = createServerFn({ method: "POST" }).handler(async () => 
 });
 
 export const listConversations = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { conversations: [] };
+  if (!(await isTeamMember())) return { conversations: [] };
   const db = await scopedDb();
   const { data } = await db.from("conversations").select("*").order("updated_at", { ascending: false }).limit(1000);
   return { conversations: data ?? [] };
@@ -201,7 +212,7 @@ export const listConversations = createServerFn({ method: "GET" }).handler(async
 
 
 export const listMessages = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { messages: [] };
+  if (!(await isTeamMember())) return { messages: [] };
   const db = await scopedDb();
   const { data } = await db.from("whatsapp_messages").select("*").order("received_at", { ascending: true }).limit(1000);
   return { messages: data ?? [] };
@@ -218,7 +229,7 @@ export const listMessageThreads = createServerFn({ method: "POST" })
       .parse(d ?? {}),
   )
   .handler(async ({ data }) => {
-    if (!(await isAuthed())) return { threads: [], hasMore: false };
+    if (!(await isTeamMember())) return { threads: [], hasMore: false };
     const db = await scopedDb();
     const search = (data.search ?? "").trim();
     const limit = data.limit ?? 30;
@@ -262,13 +273,17 @@ export const listMessageThreads = createServerFn({ method: "POST" })
       }
 
       const [{ data: phoneLeads }, { data: nameLeads }, { data: phoneConvs }] = await Promise.all([
-        db.from("leads").select("phone_number, lead_name").ilike("phone_number", `%${search}%`).limit(200),
-        db.from("leads").select("phone_number, lead_name").ilike("lead_name", `%${search}%`).limit(200),
+        db.from("leads").select("phone_number, lead_name, qualification_status, source").ilike("phone_number", `%${search}%`).limit(200),
+        db.from("leads").select("phone_number, lead_name, qualification_status, source").ilike("lead_name", `%${search}%`).limit(200),
         db.from("conversations").select("phone_number, human_takeover, status, updated_at").ilike("phone_number", `%${search}%`).limit(200),
       ]);
 
       for (const lead of ([...(phoneLeads ?? []), ...(nameLeads ?? [])] as LeadIdentityRow[])) {
-        mergeThread(threads, lead.phone_number, { lead_name: lead.lead_name ?? null });
+        mergeThread(threads, lead.phone_number, {
+          lead_name: lead.lead_name ?? null,
+          stage: lead.qualification_status ?? null,
+          source: lead.source ?? null,
+        });
       }
       for (const conv of ((phoneConvs as ConversationRow[] | null) ?? []) as ConversationRow[]) {
         mergeThread(threads, conv.phone_number, {
@@ -317,9 +332,20 @@ export const listMessageThreads = createServerFn({ method: "POST" })
 
     const phones = Array.from(threads.keys());
     if (phones.length) {
-      const [{ data: convRows }, { data: leadRows }] = await Promise.all([
+      const [{ data: convRows }, { data: leadRows }, { data: apptRows }] = await Promise.all([
         db.from("conversations").select("phone_number, human_takeover, status, updated_at").in("phone_number", phones),
-        db.from("leads").select("phone_number, lead_name").in("phone_number", phones),
+        db
+          .from("leads")
+          .select("phone_number, lead_name, qualification_status, source")
+          .in("phone_number", phones),
+        db
+          .from("appointments")
+          .select("phone_number, appointment_date, status")
+          .in("phone_number", phones)
+          .in("status", ["pending", "confirmed"])
+          .gte("appointment_date", new Date().toISOString())
+          .order("appointment_date", { ascending: true })
+          .limit(phones.length * 4),
       ]);
       for (const conv of ((convRows as ConversationRow[] | null) ?? []) as ConversationRow[]) {
         mergeThread(threads, conv.phone_number, {
@@ -329,7 +355,18 @@ export const listMessageThreads = createServerFn({ method: "POST" })
         });
       }
       for (const lead of ((leadRows as LeadIdentityRow[] | null) ?? [])) {
-        mergeThread(threads, lead.phone_number, { lead_name: lead.lead_name ?? null });
+        mergeThread(threads, lead.phone_number, {
+          lead_name: lead.lead_name ?? null,
+          stage: lead.qualification_status ?? null,
+          source: lead.source ?? null,
+        });
+      }
+      // Booking chip: the soonest upcoming appointment per conversation.
+      for (const appt of ((apptRows as Array<{ phone_number: string; appointment_date: string }> | null) ?? [])) {
+        const t = threads.get(appt.phone_number);
+        if (t && (!t.next_appointment_at || appt.appointment_date < t.next_appointment_at)) {
+          mergeThread(threads, appt.phone_number, { next_appointment_at: appt.appointment_date });
+        }
       }
 
       const missingLatest = phones.filter((phone) => !threads.get(phone)?.last_message_at);
@@ -371,7 +408,7 @@ export const listConversationMessages = createServerFn({ method: "POST" })
     z.object({ phone: z.string().min(1).max(60), limit: z.number().int().min(1).max(1000).optional() }).parse(d),
   )
   .handler(async ({ data }) => {
-    if (!(await isAuthed())) return { phone: data.phone, messages: [], conversation: null };
+    if (!(await isTeamMember())) return { phone: data.phone, messages: [], conversation: null };
     const db = await scopedDb();
     const candidates = phoneCandidates(data.phone);
     const { data: conv } = await db
@@ -415,7 +452,7 @@ export const listConversationMessages = createServerFn({ method: "POST" })
 /* -------------------------- APPOINTMENTS ------------------------- */
 
 export const listAppointments = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { appointments: [] };
+  if (!(await isTeamMember())) return { appointments: [] };
   const db = await scopedDb();
   const { data } = await db.from("appointments").select("*").neq("status", "archived").order("created_at", { ascending: false }).limit(1000);
   return { appointments: data ?? [] };
@@ -483,7 +520,7 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
 /* ---------------------------- SETTINGS --------------------------- */
 
 export const getSettings = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { settings: null };
+  if (!(await isTeamMember())) return { settings: null };
   const db = await scopedDb();
   const { data } = await db.from("education_settings").select("*").limit(1).maybeSingle();
   return { settings: data ?? null };
@@ -549,7 +586,7 @@ export const updateSettings = createServerFn({ method: "POST" })
 /* --------------------------- AI CONFIG --------------------------- */
 
 export const getAiConfig = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { config: null };
+  if (!(await isTeamMember())) return { config: null };
   const db = await scopedDb();
   const { data } = await db
     .from("ai_configuration")
@@ -720,7 +757,7 @@ export const testAiProvider = createServerFn({ method: "POST" })
 // List the prioritized provider pool. API keys are never returned to the
 // browser — only a boolean indicating whether a key is stored.
 export const listAiProviders = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { providers: [], fallbackEnabled: false };
+  if (!(await isTeamMember())) return { providers: [], fallbackEnabled: false };
   const db = await scopedDb();
   const [{ data: pool }, { data: cfg }] = await Promise.all([
     db.from("ai_provider_pool").select("*").order("priority", { ascending: true }),
@@ -914,7 +951,7 @@ export const testAiProviderPool = createServerFn({ method: "POST" })
 
 
 export const listPromptVersions = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { versions: [] };
+  if (!(await isTeamMember())) return { versions: [] };
   const db = await scopedDb();
   const { data } = await db
     .from("prompt_versions")
@@ -927,7 +964,7 @@ export const listPromptVersions = createServerFn({ method: "GET" }).handler(asyn
 /* -------------------------- AI VARIABLES ------------------------- */
 
 export const listAiVariables = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { variables: [] };
+  if (!(await isTeamMember())) return { variables: [] };
   const db = await scopedDb();
   const { data } = await db.from("ai_variables").select("*").order("variable_name", { ascending: true });
   return { variables: data ?? [] };
@@ -976,7 +1013,7 @@ export const deleteAiVariable = createServerFn({ method: "POST" })
 /* -------------------------- HTTP ACTIONS ------------------------- */
 
 export const listHttpActions = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { actions: [] };
+  if (!(await isTeamMember())) return { actions: [] };
   const db = await scopedDb();
   const { data } = await db.from("http_actions").select("*").order("created_at", { ascending: false });
   return { actions: data ?? [] };
@@ -1034,7 +1071,7 @@ export const getDashboardStats = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
   const zero = { leads: 0, qualified: 0, bookings: 0, messages: 0, onboarding: 0, disqualified: 0 };
-  if (!(await isAuthed())) return zero;
+  if (!(await isTeamMember())) return zero;
   const db = await scopedDb();
   // Definitions follow the Space's stage configuration instead of fixed stage names:
   //   qualified  = records now at the "qualified" funnel step or further (not lost)
@@ -1177,7 +1214,7 @@ export const bulkMoveLeadsByBookingStatus = createServerFn({ method: "POST" })
 export const quickSearchLeads = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ q: z.string().trim().min(1).max(100) }).parse(d))
   .handler(async ({ data }) => {
-    if (!(await isAuthed())) return { results: [] };
+    if (!(await isTeamMember())) return { results: [] };
     const db = await scopedDb();
     const term = data.q.replace(/[%,()]/g, " ").trim();
     const num = digits(term);
@@ -1381,7 +1418,7 @@ export const startConversation = createServerFn({ method: "POST" })
 
 
 export const listScheduledMessages = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { scheduled: [] };
+  if (!(await isTeamMember())) return { scheduled: [] };
   const db = await scopedDb();
   const { data } = await db
     .from("scheduled_messages")
@@ -1442,7 +1479,7 @@ export const cancelScheduledMessage = createServerFn({ method: "POST" })
 /* ----------------------- CHATWOOT WORKSPACES -------------------- */
 
 export const listWorkspaces = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { workspaces: [] };
+  if (!(await isTeamMember())) return { workspaces: [] };
   const db = await scopedDb();
   const { data } = await db
     .from("chatwoot_workspaces")
@@ -2112,7 +2149,7 @@ export const deleteWorkflow = createServerFn({ method: "POST" })
 /* Lightweight list of enabled workflows (id + name) usable by any role so
    agents can assign a workflow to a lead from the Bookings tab. */
 export const listActiveWorkflows = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { workflows: [] };
+  if (!(await isTeamMember())) return { workflows: [] };
   const db = await scopedDb();
   const { data } = await db
     .from("workflows")
@@ -2583,7 +2620,7 @@ export const pauseLeadWorkflow = createServerFn({ method: "POST" })
 
 /* Contacts directory — everyone who has been contacted (name + phone). Any role. */
 export const listContacts = createServerFn({ method: "GET" }).handler(async () => {
-  if (!(await isAuthed())) return { contacts: [] };
+  if (!(await isTeamMember())) return { contacts: [] };
   const db = await scopedDb();
   const { data } = await db
     .from("leads")

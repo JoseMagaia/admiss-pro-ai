@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import type { AppRole } from "@/lib/roles";
+import { TEAM_ROLES, type AppRole } from "@/lib/roles";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -25,9 +25,10 @@ async function guard(allowed: AppRole[]) {
 }
 
 async function isAuthed(): Promise<boolean> {
+  // Team-only: the client role never reaches internal campaign/pipeline data.
   const { getRequestUser } = await import("@/integrations/supabase/role-guard.server");
   const u = await getRequestUser();
-  return Boolean(u?.role);
+  return Boolean(u?.role && (TEAM_ROLES as readonly string[]).includes(u.role));
 }
 
 const MANAGE_ROLES: AppRole[] = ["super_admin", "admin"];

@@ -207,8 +207,8 @@ export const runCalcomLiveTest = createServerFn({ method: "POST" }).handler(asyn
 
 /** Public self-booking link for the active Space (any signed-in team member can copy it). */
 export const getCalcomBookingLink = createServerFn({ method: "GET" }).handler(async () => {
-  const { isAuthed } = await import("./dashboard-helpers");
-  if (!(await isAuthed())) return { url: null as string | null, enabled: false };
+  const { isTeamMember } = await import("./dashboard-helpers");
+  if (!(await isTeamMember())) return { url: null as string | null, enabled: false };
   const db = await scopedDb();
   const { data } = await db.from("education_settings").select("calcom_enabled, calcom_booking_url").limit(1).maybeSingle();
   const row = data as { calcom_enabled?: boolean; calcom_booking_url?: string | null } | null;
